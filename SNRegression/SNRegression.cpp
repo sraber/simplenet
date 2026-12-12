@@ -6,6 +6,7 @@
 #include <memory>
 #include "CSVReader.h"
 #include <Layer.h>
+#include <cassert>
 
 using namespace std;
 
@@ -80,7 +81,7 @@ int main(int argc, char* argv[])
    //exit(0);
 
    list<MPG_Data> dat;
-   dat = ReadMPGData("C:\\papers\\ai\\data\\auto-mpg.data");
+   dat = ReadMPGData(path + "\\data\\auto-mpg.data");
    normalize_weight_mpg(dat);
 
    //write_weight_mpg_to_file(dat, "C:\\projects\\neuralnet\\simplenet\\SNRegression\\mpgdat1.csv" );
@@ -88,8 +89,7 @@ int main(int argc, char* argv[])
 
 
    //------------ setup the network ------------------------------
-   LayerList.push_back( make_shared<Layer>(1, 1, make_unique<actLinear>(1), make_shared<IWeightsToConstants>(0.1, 0.0)
-      /*, "C:\\projects\\neuralnet\\simplenet\\SNRegression\\weights.csv"*/));
+   LayerList.push_back( make_shared<Layer>(1, 1, make_unique<actLinear>(1), make_shared<IWeightsToConstants>(0.1, 0.0) ));
    LossL2 loss(1, 1);
    //-------------------------------------------------------------
    /*
@@ -120,7 +120,8 @@ int main(int argc, char* argv[])
    //MakeSurface(X, Y, "C:\\projects\\neuralnet\\simplenet\\SNRegression\\surf1");
    //exit(0);
 
-   for (int loop = 1; loop < 20; loop++) {
+   for (int loop = 1; loop < 100; loop++) {
+       double maxError = 0.0;
       for (std::list<MPG_Data>::iterator diter = dat.begin(); diter != dat.end(); diter++) {
          ColVector X(1);
          ColVector Y(1);
@@ -131,6 +132,7 @@ int main(int argc, char* argv[])
             X = lit->Eval(X);
          }
          double error = loss.Eval(X, Y);
+         if (error > maxError) { maxError = error;  }
          //cout << "------ Error: " << error << "------------" << endl;
          RowVector g = loss.LossGradient();
 
@@ -143,7 +145,7 @@ int main(int argc, char* argv[])
       for (const auto& lit : LayerList) {
          double eta = 0.5;
          lit->Update(eta);
-         cout << lit->W(0, 0) << " , " << lit->W(0, 1) << endl;
+         cout << lit->W(0, 0) << " , " << lit->W(0, 1) << " mE: " << maxError << endl;
       }
    }
 
@@ -154,8 +156,8 @@ int main(int argc, char* argv[])
       lit->Save(make_shared<IOWeightsBinaryFile>(path, "SNRegress." + layer ));
    }
 
-   char c;
-   cin >> c;
+   //char c;
+   //cin >> c;
 
 }
 
