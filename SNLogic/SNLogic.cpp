@@ -9,6 +9,11 @@
 #define _USE_MATH_DEFINES
 #include <math.h>
 
+// Define static optomizer variables.
+double optoADAM::B1 = 0.0;
+double optoADAM::B2 = 0.0;
+double optoLowPass::Momentum = 0.0;
+
 using namespace std;
 
 typedef vector< shared_ptr<Layer> > layer_list;
@@ -58,7 +63,6 @@ void MakePointRing(tup_list& tuples, double xc, double yc, double radius, int la
 #define COMPUTE_LOSS {\
    cv = x;\
    for (auto lli : LayerList) {\
-      lli->Count = 0;\
       cv = lli->Eval(cv);\
    }\
    e = loss->Eval(cv, y);\
@@ -94,7 +98,7 @@ void TestGradComp(tup t)
    //!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    // The strength of the L2 regularize is hardcoded here       !!
    //!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-   dwt = ipcl->dW.transpose() + 0.1*ipcl->W;
+   dwt = ipcl->pOptomizer->WeightGrad().transpose() + 0.1*ipcl->W;
 
    for (int r = 0; r < rows; r++) {
       for (int c = 0; c < cols; c++) {
