@@ -2,6 +2,7 @@
 #include <list>
 #include <string>
 #include <sstream>
+#include <stdexcept>
 #include "CSVReader.h"
 
 
@@ -10,6 +11,9 @@ std::list<MPG_Data> ReadMPGData(std::string filename)
 {
    std::ifstream file(filename);
    std::list<MPG_Data> datalist;
+   if (!file.is_open()) {
+      throw std::runtime_error("Can't open data file: " + filename);
+   }
    std::string line;
    std::getline(file,line);
    do {
