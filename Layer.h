@@ -10,6 +10,7 @@
 #include <random>
 #include <functional>
 #include <chrono>
+#include <memory>
 
 using namespace std;
 
@@ -56,18 +57,19 @@ typedef std::vector<double> vector_of_number;
 //
 class iActive{
 public:
-   virtual ~iActive() = 0 {};
+   virtual ~iActive() = 0;
    virtual void Resize(int size) = 0;
    virtual ColVector Eval( ColVector& x) = 0;
    virtual ColVector Eval(Eigen::Map<ColVector>& x) = 0;
    virtual Matrix Jacobian(const ColVector& z) = 0;
    virtual int Length() = 0;
 };
+inline iActive::~iActive() {}
 // -------------------------------------------------------
 // ----------- Optomizer interface -----------------------
 class iOptomizer {
 public:
-   virtual ~iOptomizer() = 0 {};
+   virtual ~iOptomizer() = 0;
    virtual void Resize(int rows, int cols, int channels = 1) = 0;
    virtual void Backprop(Matrix& idW, int chn = 0) = 0;
    virtual void BackpropBias(double idB, int chn = 0) = 0;
@@ -78,6 +80,7 @@ public:
    virtual void ResetCount() = 0;
    virtual void Reinit() = 0;
 };
+inline iOptomizer::~iOptomizer() {}
 // -------------------------------------------------------
 // ----------- Weight Matrix IO interfaces ---------------
 // iGetWeights:
@@ -92,7 +95,7 @@ public:
 //
 class iGetWeights {
 public:
-   virtual ~iGetWeights () = 0 {};
+   virtual ~iGetWeights() = 0;
    virtual void ReadConvoWeight(Matrix& w, int k) = 0;
    virtual void ReadConvoBias(Matrix& w, int k) = 0;
    // ReadFC allows the implementation to account for the 
@@ -100,32 +103,36 @@ public:
    // It is only called by the  Layer class.
    virtual void ReadFC(Matrix& w) = 0;
 };
+inline iGetWeights::~iGetWeights() {}
 
 class iPutWeights {
 public:
-   virtual ~iPutWeights () = 0 {};
+   virtual ~iPutWeights() = 0;
    virtual void Write(const Matrix& w, int k) = 0;
 };
+inline iPutWeights::~iPutWeights() {}
 //---------------------------------------------------------
 // ------- The Loss Layer interface ------------------------
 class iLossLayer {
 public:
-   virtual ~iLossLayer() = 0 {};
+   virtual ~iLossLayer() = 0;
    virtual Number Eval(const ColVector& x, const ColVector& y) = 0;
    virtual RowVector LossGradient(void) = 0;
 };
+inline iLossLayer::~iLossLayer() {}
 // ---------------------------------------------------------
 
 //----------- The Network layer interface ----
 
 class iLayer {
 public:
-   virtual ~iLayer() = 0 {};
+   virtual ~iLayer() = 0;
    virtual ColVector Eval(const ColVector& _x) = 0;
    virtual RowVector BackProp(const RowVector& child_grad, bool want_backprop_grad = true) = 0;
    virtual void Update(double eta) = 0;
    virtual void Save(shared_ptr<iPutWeights> _pOut) = 0;
 };
+inline iLayer::~iLayer() {}
 
 //-----------------------------------------------------------
 
@@ -139,12 +146,13 @@ public:
 class iConvoLayer {
 public:
 
-   virtual ~iConvoLayer () = 0 {};
+   virtual ~iConvoLayer() = 0;
    virtual vector_of_matrix Eval(const vector_of_matrix& _x) = 0;
    virtual vector_of_matrix BackProp(vector_of_matrix& child_grad, bool want_backprop_grad = true) = 0;
    virtual void Update(double eta) = 0;
    virtual void Save(shared_ptr<iPutWeights> _pOut) = 0;
 };
+inline iConvoLayer::~iConvoLayer() {}
 
 // The convolutional layer as well as many other types of layers need a representation for
 // a matrix size.  This defination might be better named Size2D or Rect, but for now, due to
@@ -173,10 +181,11 @@ typedef Size clSize;
 // interface.
 class iStash {
 public:
-   virtual ~iStash () = 0 {};
+   virtual ~iStash() = 0;
    virtual void StashWeights() = 0;
    virtual void ApplyStash() = 0;
 };
+inline iStash::~iStash() {}
 //-----------------------------------------------------------
 
 //---------- The Layer Call Back Interface ------------------
@@ -214,9 +223,11 @@ public:
       CallBackObj(const vector_of_matrix& x) { vm = x; t = Type::VMat; }
       CallBackObj(const vector_of_number& x) { vn = x; t = Type::VNum; }
    };
-   virtual ~iCallBackSink() = 0 {};
-   virtual void Properties( std::map<string, CallBackObj>& props) = 0 {};
+   virtual ~iCallBackSink() = 0;
+   virtual void Properties( std::map<string, CallBackObj>& props) = 0;
 };
+inline iCallBackSink::~iCallBackSink() {}
+inline void iCallBackSink::Properties(std::map<string, CallBackObj>&) {}
 
 typedef iCallBackSink::CallBackObj CBObj;
 
@@ -578,13 +589,13 @@ public:
    void Write(const Matrix& m, int k) {
       string str_count;
       str_count = to_string(k);
-      string pathname = Path + "\\" + RootName + "." + str_count + ".wts";
+      string pathname = Path + "/" + RootName + "." + str_count + ".wts";
       Put(m,pathname);
    }
    void ReadConvoWeight(Matrix& w, int k) {
       string str_count;
       str_count = to_string(k);
-      string pathname = Path + "\\" + RootName + "." + str_count + ".wts";
+      string pathname = Path + "/" + RootName + "." + str_count + ".wts";
       Get(w, pathname);
    }
    void ReadConvoBias(Matrix& w, int k) {
@@ -619,7 +630,7 @@ public:
    void Write(const Matrix& m, int k) {
       string str_count;
       str_count = to_string(k);
-      string pathname = Path + "\\" + RootName + "." + str_count + ".csv";
+      string pathname = Path + "/" + RootName + "." + str_count + ".csv";
       Put(m,pathname);
    }
    void Write(string root_name, const Matrix& m, int k) {
@@ -2482,7 +2493,7 @@ public:
    {
       ofstream owf;
    public:
-      ErrorOutput(string path, string name, bool append = false) : owf(path + "\\" + name + ".error.csv", append ? ios::app : ios::trunc)
+      ErrorOutput(string path, string name, bool append = false) : owf(path + "/" + name + ".error.csv", append ? ios::app : ios::trunc)
       {
          // Not usually nice to throw an error out of a constructor.
          runtime_assert(owf.is_open());

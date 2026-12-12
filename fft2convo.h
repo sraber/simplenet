@@ -1,5 +1,5 @@
 #pragma once
-#include <layer.h>
+#include <Layer.h>
 
 void fft2convolve(const Matrix& m, const Matrix& h, Matrix& o, int con_cor, 
                   bool force_row_pad = false, bool force_col_pad = false,

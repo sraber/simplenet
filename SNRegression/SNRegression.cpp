@@ -53,7 +53,8 @@ void normalize_weight_mpg(data_list& dat)
 }
 
 //---------------------------------------
-string path = "C:\\projects\\neuralnet\\simplenet\\SNRegression";
+// Paths are relative to the working directory (Visual Studio runs from the project folder).
+string path = ".";
 
 typedef list< shared_ptr<Layer> > layer_list;
 layer_list LayerList;
@@ -80,7 +81,7 @@ int main(int argc, char* argv[])
    //exit(0);
 
    list<MPG_Data> dat;
-   dat = ReadMPGData("C:\\papers\\ai\\data\\auto-mpg.data");
+   dat = ReadMPGData("data/auto-mpg.data");
    normalize_weight_mpg(dat);
 
    //write_weight_mpg_to_file(dat, "C:\\projects\\neuralnet\\simplenet\\SNRegression\\mpgdat1.csv" );
