@@ -1,7 +1,7 @@
 #ifndef _UTILITY_H
 #define _UTILITY_H
 
-#include <layer.h>
+#include <Layer.h>
 #include <bmp.h>
 
 void MakeMatrixRGBImage(string file, Matrix rm, Matrix gm, Matrix bm);

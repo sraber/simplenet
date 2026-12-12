@@ -54,7 +54,15 @@ void normalize_weight_mpg(data_list& dat)
 }
 
 //---------------------------------------
-string path = "C:\\projects\\neuralnet\\simplenet\\SNRegression";
+// Project folder, used for the data folder and the weight files.
+// The build sets SNREGRESSION_DIR (Visual Studio: $(ProjectDir) in SNRegression.vcxproj;
+// g++/clang: -DSNREGRESSION_DIR='R"(/path/to/SNRegression)"').
+// Without it, paths are relative to the working directory.
+#ifdef SNREGRESSION_DIR
+string path = SNREGRESSION_DIR;
+#else
+string path = ".";
+#endif
 
 typedef list< shared_ptr<Layer> > layer_list;
 layer_list LayerList;
@@ -81,7 +89,13 @@ int main(int argc, char* argv[])
    //exit(0);
 
    list<MPG_Data> dat;
-   dat = ReadMPGData(path + "\\data\\auto-mpg.data");
+   try {
+      dat = ReadMPGData(path + "/data/auto-mpg.data");
+   }
+   catch (const std::exception& e) {
+      cerr << e.what() << endl;
+      return 1;
+   }
    normalize_weight_mpg(dat);
 
    //write_weight_mpg_to_file(dat, "C:\\projects\\neuralnet\\simplenet\\SNRegression\\mpgdat1.csv" );
