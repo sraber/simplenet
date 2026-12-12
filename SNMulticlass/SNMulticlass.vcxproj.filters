@@ -23,7 +23,7 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="bmp.h">
+    <ClInclude Include="..\bmp.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>
