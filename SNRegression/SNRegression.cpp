@@ -55,11 +55,11 @@ void normalize_weight_mpg(data_list& dat)
 
 //---------------------------------------
 // Project folder, used for the data folder and the weight files.
-// The build sets SNREGRESSION_DIR (Visual Studio: $(ProjectDir) in SNRegression.vcxproj;
-// g++/clang: -DSNREGRESSION_DIR='R"(/path/to/SNRegression)"').
+// The build sets PROJECT_DIR (Visual Studio: $(ProjectDir) in SNRegression.vcxproj;
+// g++/clang: -DPROJECT_DIR='R"(/path/to/SNRegression)"').
 // Without it, paths are relative to the working directory.
-#ifdef SNREGRESSION_DIR
-string path = SNREGRESSION_DIR;
+#ifdef PROJECT_DIR
+string path = PROJECT_DIR;
 #else
 string path = ".";
 #endif

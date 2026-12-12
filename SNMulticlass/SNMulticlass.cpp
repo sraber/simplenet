@@ -12,6 +12,16 @@
 
 using namespace std;
 
+// Project folder, used for output files.
+// The build sets PROJECT_DIR (Visual Studio: $(ProjectDir) in SNMulticlass.vcxproj;
+// g++/clang: -DPROJECT_DIR='R"(/path/to/SNMulticlass)"').
+// Without it, paths are relative to the working directory.
+#ifdef PROJECT_DIR
+const string path = PROJECT_DIR;
+#else
+const string path = ".";
+#endif
+
 void MakeDecsionSurface(string fileroot, int k);
 void MakeDecsionColorMap(string fileroot, int k);
 
@@ -118,18 +128,18 @@ int main(int argc, char* argv[])
    for (const auto& lit : LayerList) {
       l++;
       string layer = to_string(l);
-      lit->Save(make_shared<WriteWeightsCSV>("C:\\projects\\neuralnet\\simplenet\\SNMulticlass\\paralell." + layer + ".wts.csv"));
+      lit->Save(make_shared<WriteWeightsCSV>(path + "/paralell." + layer + ".wts.csv"));
    }
    */
    
-   //MakeDecsionSurface("C:\\projects\\neuralnet\\simplenet\\SNMulticlass\\ds", k);
+   //MakeDecsionSurface(path + "/ds", k);
 
-   MakeDecsionColorMap("C:\\projects\\neuralnet\\simplenet\\SNMulticlass\\ds", k);
+   MakeDecsionColorMap(path + "/ds", k);
 
    cout << "Output complete" << endl;
 
-   char c;
-   cin >> c;
+   //char c;
+   //cin >> c;
 }
 
 void MakeDecsionSurface(string fileroot, int k)

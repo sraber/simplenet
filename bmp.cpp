@@ -1,4 +1,4 @@
-#include <cstdio>
+#include <fstream>
 #include <string>
 #include <iostream>
 
@@ -20,23 +20,20 @@ void generateBitmapImage(unsigned char* image, int height, int width, int pitch,
    unsigned char* fileHeader = createBitmapFileHeader(height, width, pitch, paddingSize);
    unsigned char* infoHeader = createBitmapInfoHeader(height, width);
 
-   FILE* imageFile;
-   errno_t res = fopen_s(&imageFile, imageFileName.c_str(), "wb");
-   if (res != 0) {
-      std::cerr << "Could'nt open file.";
+   std::ofstream imageFile(imageFileName, std::ios::binary | std::ios::trunc);
+   if (!imageFile) {
+      std::cerr << "Couldn't open file: " << imageFileName << std::endl;
       return;
    }
 
-   fwrite(fileHeader, 1, fileHeaderSize, imageFile);
-   fwrite(infoHeader, 1, infoHeaderSize, imageFile);
+   imageFile.write(reinterpret_cast<const char*>(fileHeader), fileHeaderSize);
+   imageFile.write(reinterpret_cast<const char*>(infoHeader), infoHeaderSize);
 
-   int i;
-   for (i = 0; i < height; i++) {
-      fwrite(image + (i * pitch /*width*bytesPerPixel*/), bytesPerPixel, width, imageFile);
-      fwrite(padding, 1, paddingSize, imageFile);
+   for (int i = 0; i < height; i++) {
+      imageFile.write(reinterpret_cast<const char*>(image + (i * pitch /*width*bytesPerPixel*/)), (std::streamsize)bytesPerPixel * width);
+      imageFile.write(reinterpret_cast<const char*>(padding), paddingSize);
    }
 
-   fclose(imageFile);
    //free(fileHeader);
    //free(infoHeader);
 }
