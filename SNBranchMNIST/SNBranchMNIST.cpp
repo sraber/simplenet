@@ -58,10 +58,6 @@ const double branch_pass_threshold = 0.6;
 
 #include <LogPolar.h>
 
-   // Define static optomizer variables.
-double optoADAM::B1 = 0.0;
-double optoADAM::B2 = 0.0;
-double optoLowPass::Momentum = 0.0;
 
 int gModelBranches = 0;
 int gAutoSave = 0;

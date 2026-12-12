@@ -12,10 +12,6 @@
 #include <opencv2/core.hpp>
 #include <opencv2/highgui.hpp>
 #include <opencv2/imgproc.hpp>
-   // Define static optomizer variables.
-double optoADAM::B1 = 0.0;
-double optoADAM::B2 = 0.0;
-double optoLowPass::Momentum = 0.0;
 
 int gModelBranches = 0;
 int gAutoSave = 0;

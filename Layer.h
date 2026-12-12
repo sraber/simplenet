@@ -284,7 +284,7 @@ class optoLowPass : public iOptomizer {
    vector_of_matrix dW;
    vector_of_number dB;
 public:
-   static double Momentum;
+   inline static double Momentum = 0.0;
    // Momentum should before instantiation.  This is just a 
    // way to make sure that we don't forget to set it.
    optoLowPass() { runtime_assert( Momentum > 0.0) }
@@ -337,8 +337,8 @@ class optoADAM : public iOptomizer {
    int Rows;
    int Cols;
 public:
-   static double B1;
-   static double B2;
+   inline static double B1 = 0.0;
+   inline static double B2 = 0.0;
    // Momentum should before instantiation.  This is just a 
    // way to make sure that we don't forget to set it.
    optoADAM() : Count(0) { 

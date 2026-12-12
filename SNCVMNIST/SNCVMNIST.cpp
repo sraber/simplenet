@@ -37,10 +37,6 @@
 
 #include <LogPolar.h>
 
-   // Define static optomizer variables.
-double optoADAM::B1 = 0.0;
-double optoADAM::B2 = 0.0;
-double optoLowPass::Momentum = 0.0;
 
 typedef vector< shared_ptr<Layer> > layer_list;
 typedef vector< shared_ptr<iConvoLayer> > convo_layer_list;
