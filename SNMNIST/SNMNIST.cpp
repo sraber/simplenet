@@ -2,7 +2,7 @@
 //
 #include <Eigen>
 #include <iostream>
-#include <strstream>
+#include <sstream>
 #include <iomanip>
 #include <MNISTReader.h>
 #include <Layer.h>
@@ -25,20 +25,24 @@ void SaveModelWeights()
    }
 }
 
+//----------------------------------------------
+//     CallBackSink implementation for debugging
 class myCallBack : public iCallBackSink
 {
 public:
    // Inherited via iCallBackSink
    void Properties(std::map<string, CallBackObj>& props) override
    {
-      strstream sstr;
+      stringstream sstr;
       sstr << "Norm idW , dw: " << //props["dG"].rv.get().norm() << "," <<
                                //props["X"].cv.get().norm() << "," <<
                                props["idW"].m.get().norm() << "," <<
                                props["dW"].m.get().norm() << "\n" << ends;
-      OutputDebugString(sstr.str());
+      OutputDebugString(sstr.str().c_str());
    }
 };
+shared_ptr<iCallBackSink> MCB = make_shared<myCallBack>();
+//------------------------------------------------
 
 void InitFCModel(bool restore)
 {
@@ -116,12 +120,13 @@ void TestGradComp()
          LayerList[0]->W(r, c) = w1;
          COMPUTE_LOSS
          RowVector g = loss->LossGradient();
-         for (int i = (int)LayerList.size() - 1; i >= 0; --i) {
-            LayerList[i]->Count = 0;
-            g = LayerList[i]->BackProp(g);
+         for (layer_list::reverse_iterator riter = LayerList.rbegin();
+             riter != LayerList.rend();
+             riter++) {
+             g = (*riter)->BackProp(g);
          }
 
-         double grad1 = LayerList[0]->dW.transpose()(r,c);
+         double grad1 = LayerList[0]->pOptomizer->WeightGrad().transpose()(r, c);
          if (grad1 > max) {
             max = grad1;
          }
@@ -184,12 +189,13 @@ void MakeTrendErrorFunction( int r, int c, string fileroot )
       for (auto lli : LayerList) { cv = lli->Eval(cv); }
       f(i) = loss->Eval(cv, dl[n].y);
 
-      LayerList[0]->Count = 0;
       RowVector g = loss->LossGradient();
-      for (int i = (int)LayerList.size() - 1; i >= 0; --i) {
-         g = LayerList[i]->BackProp(g);
-      } 
-      df(i) = LayerList[0]->dW(c,r);
+      for (layer_list::reverse_iterator riter = LayerList.rbegin();
+          riter != LayerList.rend();
+          riter++) {
+          g = (*riter)->BackProp(g);
+      }
+      df(i) = LayerList[0]->pOptomizer->WeightGrad()(c,r);
    }
 
    // octave file format
