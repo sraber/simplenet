@@ -7,13 +7,27 @@
 #include <MNISTReader.h>
 #include <Layer.h>
 #include <chrono>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 typedef vector< shared_ptr<Layer> > layer_list;
 layer_list LayerList;
 shared_ptr<iLossLayer> loss;
 
-string path = "C:\\projects\\neuralnet\\simplenet\\SNMNIST\\weights";
+// Project folder.  The build sets PROJECT_DIR (Visual Studio: $(ProjectDir) in SNMNIST.vcxproj;
+// g++/clang: -DPROJECT_DIR='R"(/path/to/SNMNIST)"').
+// Without it, paths are relative to the working directory.
+#ifdef PROJECT_DIR
+const string project_dir = PROJECT_DIR;
+#else
+const string project_dir = ".";
+#endif
+
+// Weights folder.  Can be changed on the command line.
+string path = project_dir + "weights";
+// Default MNIST data folder, relative to the project folder.  Can be changed on the command line.
+const string default_dataroot = project_dir + "/../data/MNIST";
 string model_name = "layer";
 
 void SaveModelWeights()
@@ -38,7 +52,11 @@ public:
                                //props["X"].cv.get().norm() << "," <<
                                props["idW"].m.get().norm() << "," <<
                                props["dW"].m.get().norm() << "\n" << ends;
+#ifdef _WIN32
       OutputDebugString(sstr.str().c_str());
+#else
+      std::cerr << sstr.str();
+#endif
    }
 };
 shared_ptr<iCallBackSink> MCB = make_shared<myCallBack>();
@@ -89,8 +107,8 @@ InitModelFunction InitModel = InitFCModel;
 
 void TestGradComp()
 {
-   MNISTReader reader("C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data\\train\\train-images-idx3-ubyte",
-      "C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(default_dataroot + "/train/train-images-idx3-ubyte",
+                      default_dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(false);
 
@@ -159,8 +177,8 @@ void MakeTrendErrorFunction( int r, int c, string fileroot )
 
    ColVector f(1000);
    ColVector df(1000);
-   MNISTReader reader("C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data\\train\\train-images-idx3-ubyte",
-      "C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(default_dataroot + "/train/train-images-idx3-ubyte",
+                      default_dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(false);
 
@@ -208,8 +226,8 @@ void MakeTrendErrorFunction( int r, int c, string fileroot )
 
 void Train( int nloop, string dataroot, double eta, int load )
 {
-   MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-                      dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+                      dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(load > 0 ? true : false);
    ErrorOutput err_out(path, model_name);
@@ -273,8 +291,8 @@ void Test(string dataroot)
 {
    InitModel(true);
 
-   MNISTReader reader(dataroot + "\\test\\t10k-images-idx3-ubyte",
-                      dataroot + "\\test\\t10k-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/test/t10k-images-idx3-ubyte",
+                      dataroot + "/test/t10k-labels-idx1-ubyte");
 
    ClassifierStats stat_class;   ColVector X;
 
@@ -298,14 +316,14 @@ int main(int argc, char* argv[])
 {
    std::cout << "Starting simpleMNIST\n";
    try{
-      string dataroot = "C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data";
+      string dataroot = default_dataroot;
 
       //TestGradComp();
-      //MakeTrendErrorFunction(11, 156, "C:\\projects\\neuralnet\\simplenet\\SNMNIST\\weights\\trend");
+      //MakeTrendErrorFunction(11, 156, path + "/trend");
       //exit(0);
 
       if (argc > 1 && string(argv[1]) == "train") {
-         if (argc < 3) {
+         if (argc < 4) {
             cout << "Not enough parameters.  Parameters: train | batches | eta | read stored coefs (0|1) [optional] | dataroot [optional] | path [optional]" << endl;
             return 0;
          }
@@ -318,17 +336,12 @@ int main(int argc, char* argv[])
          Train(atoi(argv[2]), dataroot, eta, load);
       }
       else {
-         if (argc > 1) {
-            dataroot = argv[1];
-            path = argv[2];
-         }
-         else {
-            dataroot = "C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data";
-         }
+         if (argc > 1) { dataroot = argv[1]; }
+         if (argc > 2) { path = argv[2]; }
          Test(dataroot);
       }
    }
-   catch (std::exception ex) {
+   catch (const std::exception& ex) {
       cout << "Error:\n" << ex.what() << endl;
    }
 }
