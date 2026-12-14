@@ -1,6 +1,7 @@
 #include <Eigen>
 #include <Layer.h>
 #include <fft1.h>
+#include <fft2convo.h>
 
 //--------------------------------
 // REVIEW: It all should be in a namespace.
@@ -17,7 +18,7 @@ void fft1ConCor(ColVector& m, ColVector& h, ColVector& out, int sign)
    // rows and columns don't need to be the same but must be
    // a power of 2.
    // The inputs and output must all be the same dimensions.
-   runtime_assert(_Is_pow_2(mrows));
+   runtime_assert(is_pow_2(mrows));
    runtime_assert(mrows == hrows);
    runtime_assert(mrows == orows);
 
@@ -116,7 +117,7 @@ void fft1convolve(const ColVector& m, const ColVector& h, ColVector& o, int con_
 
    if (force_row_pad) { rows <<= 1; }
 
-   if (!std::_Is_pow_2(rows)) {
+   if (!is_pow_2(rows)) {
       rows = nearest_power_ceil(rows);
    }
 

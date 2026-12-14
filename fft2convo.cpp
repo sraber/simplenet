@@ -1,6 +1,7 @@
 #include <Eigen>
 #include <Layer.h>
 #include <fftn.h>
+#include <fft2convo.h>
 
 
 
@@ -9,7 +10,7 @@
 namespace fftn {
 // NOTE: See std::bit_floor( T x) implemented in C++20
    unsigned nearest_power_floor(unsigned x) {
-      if (std::_Is_pow_2(x)) {
+      if (is_pow_2(x)) {
          return x;
       }
       int power = 1;
@@ -19,7 +20,7 @@ namespace fftn {
 
    // NOTE: See std::bit_ceil( T x) implemented in C++20
    unsigned nearest_power_ceil(unsigned x) {
-      if (std::_Is_pow_2(x)) {
+      if (is_pow_2(x)) {
          return x;
       }
       if (x <= 1) return 1;
@@ -46,8 +47,8 @@ void fft2ConCor(Matrix& m, Matrix& h, Matrix& out, int sign)
    // rows and columns don't need to be the same but must be
    // a power of 2.
    // The inputs and output must all be the same dimensions.
-   runtime_assert(_Is_pow_2(mrows));
-   runtime_assert(_Is_pow_2(mcols));
+   runtime_assert(is_pow_2(mrows));
+   runtime_assert(is_pow_2(mcols));
    runtime_assert(mrows == hrows);
    runtime_assert(mcols == hcols);
    runtime_assert(mrows == orows);
@@ -173,11 +174,11 @@ void fft2convolve( const Matrix& m, const Matrix& h, Matrix& o, int con_cor,
    if (force_row_pad) { rows <<= 1; }
    if (force_col_pad) { cols <<= 1; }
 
-   if (!std::_Is_pow_2(rows)) {
+   if (!is_pow_2(rows)) {
       rows = fftn::nearest_power_ceil(rows);
    }
 
-   if (!std::_Is_pow_2(cols)) {
+   if (!is_pow_2(cols)) {
       cols = fftn::nearest_power_ceil(cols);
    }
 
