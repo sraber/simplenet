@@ -25,7 +25,8 @@ const string project_dir = ".";
 #endif
 
 // Weights folder.  Can be changed on the command line.
-string path = project_dir + "weights";
+// NOTE: The forward slash on 'weights' is not a type-o, it is needed for corss-compile compatibility.
+string path = project_dir + "/weights";
 // Default MNIST data folder, relative to the project folder.  Can be changed on the command line.
 const string default_dataroot = project_dir + "/../data/MNIST";
 string model_name = "layer";
