@@ -31,9 +31,15 @@
 #include <fft1.h>
 
 #include <map>
+#include <filesystem>
 
 #include <utility.h>
+#ifdef _WIN32
 #include <conio.h>
+#else
+#include <sys/select.h>
+#include <unistd.h>
+#endif
 
 #include <LogPolar.h>
 
@@ -44,14 +50,39 @@ convo_layer_list ConvoLayerList;
 layer_list LayerList;
 
 shared_ptr<iLossLayer> loss;
-string path = "C:\\projects\\neuralnet\\simplenet\\SNCVMNIST\\weights";
+// Project folder.  The build sets PROJECT_DIR (Visual Studio: $(ProjectDir) in SNCVMNIST.vcxproj;
+// g++/clang: -DPROJECT_DIR='R"(/path/to/SNCVMNIST)"').
+// Without it, paths are relative to the working directory.
+#ifdef PROJECT_DIR
+const std::filesystem::path project_dir = PROJECT_DIR;
+#else
+const std::filesystem::path project_dir = ".";
+#endif
+
+// Weights folder.  Can be changed on the command line.
+string path = (project_dir / "weights").string();
+// Default MNIST data folder, relative to the project folder.  Can be changed on the command line.
+const string default_dataroot = (project_dir / ".." / "data" / "MNIST").string();
 string model_name = "layer";
 
+// Returns the key pressed, or -1 if none is waiting.
+// On Linux and macOS the terminal is line buffered, so type the key and press Enter.
 int getch_noblock() {
+#ifdef _WIN32
    if (_kbhit())
       return _getch();
    else
       return -1;
+#else
+   fd_set fds;
+   FD_ZERO(&fds);
+   FD_SET(STDIN_FILENO, &fds);
+   timeval tv = { 0, 0 };
+   char c;
+   if (select(STDIN_FILENO + 1, &fds, nullptr, nullptr, &tv) > 0 && read(STDIN_FILENO, &c, 1) == 1)
+      return c;
+   return -1;
+#endif
 }
 
 class myAveFlattenCallBack : public iCallBackSink
@@ -297,7 +328,7 @@ public:
       Z(input_channels),
       Channels(input_channels)
    {
-      runtime_assert(_Is_pow_2(input_size.rows))
+      runtime_assert(is_pow_2(input_size.rows))
       // This restriction could be relaxed with the proper provisions.
       runtime_assert( input_size.cols==1 )
 
@@ -596,10 +627,10 @@ class GradOutput
 {
    ofstream owf;
 public:
-   GradOutput(string name) : owf(path + "\\"  + name + ".csv", ios::trunc){}
+   GradOutput(string name) : owf(path + "/"  + name + ".csv", ios::trunc){}
    GradOutput() {}
    void Init(string name) {
-      owf.open(path + "\\" + name + ".csv", ios::trunc);
+      owf.open(path + "/" + name + ".csv", ios::trunc);
    }
    void Write(RowVector& g)
    {
@@ -681,8 +712,8 @@ class InitBigKernelConvoLayer : public iGetWeights{
    int itodl[10];
 public:
    InitBigKernelConvoLayer(){
-      MNISTReader reader("C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data\\train\\train-images-idx3-ubyte",
-         "C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data\\train\\train-labels-idx1-ubyte");
+      MNISTReader reader(default_dataroot + "/train/train-images-idx3-ubyte",
+                         default_dataroot + "/train/train-labels-idx1-ubyte");
 
       dl = reader.read_batch(20);
       itodl[0] = 1;
@@ -955,7 +986,7 @@ void InitLeNet5Model( bool restore )
 //---------------------------------------------------------------------------------
 void InitLeNet5AModel(bool restore)
 {
-   model_name = "LeNet5\\LeNet5A";
+   model_name = "LeNet5/LeNet5A";
    ConvoLayerList.clear();
    LayerList.clear();
 
@@ -1091,7 +1122,7 @@ void InitLeNet5AModel(bool restore)
 
 void InitLPModel2(bool restore)
 {
-   model_name = "LP2\\LP2C1";
+   model_name = "LP2/LP2C1";
    ConvoLayerList.clear();
    LayerList.clear();
    cout << "Initializing model: " << model_name << " , restore = " << restore << endl;
@@ -1198,7 +1229,7 @@ void InitLPModel2(bool restore)
 
 void InitLPModel3(bool restore)
 {
-   model_name = "LP3\\LP3C1";
+   model_name = "LP3/LP3C1";
    ConvoLayerList.clear();
    LayerList.clear();
    cout << "Initializing model: " << model_name << " , restore = " << restore << endl;
@@ -1301,7 +1332,7 @@ void InitLPModel3(bool restore)
 
 void InitLPSpecModel(bool restore)
 {
-   model_name = "LPS\\LP3C1";
+   model_name = "LPS/LP3C1";
    ConvoLayerList.clear();
    LayerList.clear();
    cout << "Initializing model: " << model_name << " , restore = " << restore << endl;
@@ -1406,7 +1437,7 @@ void InitLPSpecModel(bool restore)
 /*
 void InitTestSpec(bool restore)
 {
-   model_name = "LP3\\TS";
+   model_name = "LP3/TS";
    ConvoLayerList.clear();
    LayerList.clear();
    cout << "Initializing model: " << model_name << " , restore = " << restore << endl;
@@ -1505,8 +1536,8 @@ void MakeBiasErrorFunction( string outroot, string dataroot )
 
    ColVector f(1000);
    ColVector df(1000);
-   MNISTReader reader(  dataroot + "\\train\\train-images-idx3-ubyte",
-                        dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(  dataroot + "/train/train-images-idx3-ubyte",
+                        dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(false);
 
@@ -1573,8 +1604,8 @@ void MakeBiasErrorFunction( string outroot, string dataroot )
 // REVIEW: Optomizer breaks this test.  Need to figure out how to fix it.
 void TestGradComp(string dataroot)
 {
-   //MNISTReader reader(  dataroot + "\\train\\train-images-idx3-ubyte",
-   //                     dataroot + "\\train\\train-labels-idx1-ubyte");
+   //MNISTReader reader(  dataroot + "/train/train-images-idx3-ubyte",
+   //                     dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(false);
 
@@ -1835,7 +1866,7 @@ void NetGrowthExp()
    int chn_in = 1;
    int chn_out = kern_per_chn * chn_in;
 
-   string local_model_name = "LP1C\\LP1C";
+   string local_model_name = "LP1C/LP1C";
    FilterLayer2D src(size_in, chn_in, size_out, size_kern, kern_per_chn,
       make_unique<actReLU>(),
       dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, local_model_name + "." + to_string(1))), make_shared<optoAverage>(),
@@ -1853,7 +1884,7 @@ void NetGrowthExp()
    chn_in = 1;
    chn_out = kern_per_chn * chn_in;
 
-   local_model_name = "LP1C1\\LP1C1";
+   local_model_name = "LP1C1/LP1C1";
    FilterLayer2D tar(size_in, chn_in, size_out, size_kern, kern_per_chn,
       make_unique<actReLU>(),
       dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, local_model_name + "." + to_string(1))), make_shared<optoAverage>(),
@@ -2000,7 +2031,7 @@ Matrix MakeDoughnut(float scale, int qtr)
 
 Matrix ReadImage(string name)
 {
-   cv::Mat image = imread(path + "\\" + name, cv::IMREAD_GRAYSCALE );
+   cv::Mat image = imread(path + "/" + name, cv::IMREAD_GRAYSCALE );
    Matrix out(image.rows, image.cols);
    //imshow("resize", image);
    //char c = cv::waitKey(0);
@@ -2031,8 +2062,8 @@ void MakeCorrelations(string dataroot, int label)
 
    //InitModel(true);
 
-   MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-                     dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+                     dataroot + "/train/train-labels-idx1-ubyte");
    MNISTReader::MNIST_list dl = reader.read_batch(1000);
 
    Matrix origional(28, 28);
@@ -2221,7 +2252,7 @@ private:
             exit(0);
       }
 
-      //MakeMatrixImage(path + "\\shift_trace.bmp", ShiftState);
+      //MakeMatrixImage(path + "/shift_trace.bmp", ShiftState);
    }
 
    void computeLP()
@@ -2289,8 +2320,8 @@ void Train(int nloop, string dataroot, double eta, int load)
       cin >> s;
    }
 
-   MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-                      dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+                      dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(load > 0 ? true : false);
 
@@ -2326,10 +2357,10 @@ void Train(int nloop, string dataroot, double eta, int load)
    //   //CreateCylinder(m, 14, 14, 5);
    //   Matrix temp(28, 28);
    //   ConvertToLogPolar(m, temp);
-   //   string file = path + "\\lp" + "_" + to_string(GetLabel(l)) + ".bmp";
-   //   //string file = path + "\\lp" + "_cylinder.bmp";
+   //   string file = path + "/lp" + "_" + to_string(GetLabel(l)) + ".bmp";
+   //   //string file = path + "/lp" + "_cylinder.bmp";
    //   MakeMatrixImage(file, temp);
-   //   file = path + "\\cart" + "_" + to_string(GetLabel(l)) + ".bmp";
+   //   file = path + "/cart" + "_" + to_string(GetLabel(l)) + ".bmp";
    //   MakeMatrixImage(file, m
    //   );
    //}
@@ -2502,8 +2533,8 @@ void Train(int nloop, string dataroot, double eta, int load)
          }
       }
       /*if (!(loop % 1000)) {
-         MNISTReader reader1(dataroot + "\\test\\t10k-images-idx3-ubyte",
-            dataroot + "\\test\\t10k-labels-idx1-ubyte");
+         MNISTReader reader1(dataroot + "/test/t10k-images-idx3-ubyte",
+            dataroot + "/test/t10k-labels-idx1-ubyte");
 
          stat_class.Reset();
 
@@ -2557,8 +2588,8 @@ void Train(int nloop, string dataroot, double eta, int load)
 
    TESTJMP:
 
-   MNISTReader reader1( dataroot + "\\test\\t10k-images-idx3-ubyte",
-                        dataroot + "\\test\\t10k-labels-idx1-ubyte");
+   MNISTReader reader1( dataroot + "/test/t10k-images-idx3-ubyte",
+                        dataroot + "/test/t10k-labels-idx1-ubyte");
 
    stat_class.Reset();
 
@@ -2611,8 +2642,8 @@ void OutputIncorrects(string dataroot, MNISTReader::MNIST_list& ml)
    //InitModel(true);
 
    cout << "Getting data from: " << dataroot << endl;
-   MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-                      dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+                      dataroot + "/train/train-labels-idx1-ubyte");
 
    ClassifierStats stat_class;
 
@@ -2643,7 +2674,7 @@ void OutputIncorrects(string dataroot, MNISTReader::MNIST_list& ml)
       }
 
       if (!stat_class.Eval(cv, Y)) {
-         //string file = path + "\\bad" + "_" + to_string(GetLabel(Y)) + "." + to_string(bad) + ".bmp";
+         //string file = path + "/bad" + "_" + to_string(GetLabel(Y)) + "." + to_string(bad) + ".bmp";
          //MakeMatrixImage(file, current_data);
          ml.emplace_back(MNISTReader::MNIST_Pair(X, Y));
          //bad++;
@@ -2667,8 +2698,8 @@ void OutputIncorrects1(string dataroot)
    Matrix incorrect(10, 10);
 
    cout << "Getting data from: " << dataroot << endl;
-   MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-                      dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+                      dataroot + "/train/train-labels-idx1-ubyte");
 
    ClassifierStats stat_class;
 
@@ -2705,7 +2736,7 @@ void OutputIncorrects1(string dataroot)
       }
 
       if (stat_class.Eval(cv, Y)) {
-         //string file = path + "\\bad" + "_" + to_string(GetLabel(Y)) + "." + to_string(bad) + ".bmp";
+         //string file = path + "/bad" + "_" + to_string(GetLabel(Y)) + "." + to_string(bad) + ".bmp";
          //MakeMatrixImage(file, current_data);
          if (cc < 10) {
             correct.col(cc) = cv;
@@ -2911,8 +2942,8 @@ void Train1(int nloop, string dataroot, double eta, int load)
 
    TESTJMP:
 
-   MNISTReader reader1( dataroot + "\\test\\t10k-images-idx3-ubyte",
-                        dataroot + "\\test\\t10k-labels-idx1-ubyte");
+   MNISTReader reader1( dataroot + "/test/t10k-images-idx3-ubyte",
+                        dataroot + "/test/t10k-labels-idx1-ubyte");
 
    stat_class.Reset();
 
@@ -2962,8 +2993,8 @@ void Test(string dataroot)
 {
    InitModel(true);
 
-   MNISTReader reader(dataroot + "\\test\\t10k-images-idx3-ubyte",
-                      dataroot + "\\test\\t10k-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/test/t10k-images-idx3-ubyte",
+                      dataroot + "/test/t10k-labels-idx1-ubyte");
 
    ClassifierStats stat_class;
 
@@ -3188,14 +3219,14 @@ void TestFourierLayer()
 
    rfftsine(X.data(), (const int)X.size(), -1);
 
-   ofstream os(path + "\\spec.csv");
+   ofstream os(path + "/spec.csv");
    for (int i = 0; i < S.size(); i++) {
       os << S[i];
       if (i < S.size() - 1) {
          os << "," << endl;
       }
    }
-   ofstream o(path + "\\dsdx.csv");
+   ofstream o(path + "/dsdx.csv");
    for (int i = 0; i < X.size(); i++) {
       o << X[i];
       if (i < X.size() - 1) {
@@ -3203,7 +3234,7 @@ void TestFourierLayer()
       }
    }
 
-   ofstream os1(path + "\\dsdx.csv");
+   ofstream os1(path + "/dsdx.csv");
    os1 << J;
 }
 
@@ -3211,7 +3242,7 @@ int main(int argc, char* argv[])
 {
    try {
       std::cout << "Starting Convolution MNIST\n";
-      string dataroot = "C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data";
+      string dataroot = default_dataroot;
       //TestSave(); ;
       //TestGradComp(dataroot);
       //TestFourierLayer();
@@ -3284,10 +3315,10 @@ int main(int argc, char* argv[])
       */
       
 
-      //MakeBiasErrorFunction("C:\\projects\\neuralnet\\simplenet\\SNCVMNIST\\bias_error");
+      //MakeBiasErrorFunction(path + "/bias_error");
       /*
-         MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-                      dataroot + "\\train\\train-labels-idx1-ubyte");
+         MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+                      dataroot + "/train/train-labels-idx1-ubyte");
          MNISTReader::MNIST_list dl = reader.read_batch(100);
 
          MNISTReader::MNIST_Pair d;
@@ -3315,7 +3346,7 @@ int main(int argc, char* argv[])
       */
       
       if (argc > 1 && string(argv[1]) == "train") {
-         if (argc < 3) {
+         if (argc < 4) {
             cout << "Not enough parameters.  Parameters: train | epochs | eta | read stored coefs (0|1) [optional] | dataroot [optional] | path [optional]" << endl;
             return 0;
          }
@@ -3426,7 +3457,7 @@ int main(int argc, char* argv[])
          cout << "Enter a command." << endl;
       }
    }
-   catch (std::exception ex) {
+   catch (const std::exception& ex) {
       cout << "Error:\n" << ex.what() << endl;
    }
 }
