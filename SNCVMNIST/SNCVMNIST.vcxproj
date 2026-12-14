@@ -69,7 +69,10 @@
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
-  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Label="UserMacros">
+    <!-- OpenCV 4.11 prebuilt Windows package, unpacked next to the neuralnet folder (projects\opencv). -->
+    <OpenCVDir>$(ProjectDir)..\..\..\opencv\build</OpenCVDir>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LinkIncremental>false</LinkIncremental>
     <CopyCppRuntimeToOutputDir>true</CopyCppRuntimeToOutputDir>
@@ -94,7 +97,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;PROJECT_DIR=R"($(ProjectDir))";%(PreprocessorDefinitions);VC_EXTRALEAN;WIN32_LEAN_AND_MEAN;_SILENCE_CXX17_STRSTREAM_DEPRECATION_WARNING</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>c:\projects\eigen\eigen_3_37\Eigen;C:\projects\neuralnet\simplenet;C:\Projects\opencv411\opencv\build\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\projects\eigen\eigen_3_37\Eigen;C:\projects\neuralnet\simplenet;$(OpenCVDir)\include</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
     </ClCompile>
@@ -103,11 +106,11 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>opencv_world411.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>C:\Projects\opencv411\opencv\build\x64\vc15\lib;C:\Projects\opencv411\opencv\build\x64\vc15\bin</AdditionalLibraryDirectories>
+      <AdditionalDependencies>opencv_world4110.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(OpenCVDir)\x64\vc16\lib;$(OpenCVDir)\x64\vc16\bin</AdditionalLibraryDirectories>
     </Link>
     <PostBuildEvent>
-      <Command>xcopy /y /d "C:\Projects\opencv411\opencv\build\x64\vc15\bin\opencv_world411.dll" "$(OutDir)"</Command>
+      <Command>xcopy /y /d "$(OpenCVDir)\x64\vc16\bin\opencv_world4110.dll" "$(OutDir)"</Command>
       <Message>Copy the OpenCV DLL to the output folder</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
@@ -134,18 +137,18 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;PROJECT_DIR=R"($(ProjectDir))";%(PreprocessorDefinitions);VC_EXTRALEAN;WIN32_LEAN_AND_MEAN;_SILENCE_CXX17_STRSTREAM_DEPRECATION_WARNING</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>c:\projects\eigen\eigen_3_37\Eigen;C:\projects\neuralnet\simplenet;C:\Projects\opencv411\opencv\build\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\projects\eigen\eigen_3_37\Eigen;C:\projects\neuralnet\simplenet;$(OpenCVDir)\include</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>opencv_world411d.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>C:\Projects\opencv411\opencv\build\x64\vc15\lib;C:\Projects\opencv411\opencv\build\x64\vc15\bin</AdditionalLibraryDirectories>
+      <AdditionalDependencies>opencv_world4110d.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(OpenCVDir)\x64\vc16\lib;$(OpenCVDir)\x64\vc16\bin</AdditionalLibraryDirectories>
     </Link>
     <PostBuildEvent>
-      <Command>xcopy /y /d "C:\Projects\opencv411\opencv\build\x64\vc15\bin\opencv_world411d.dll" "$(OutDir)"</Command>
+      <Command>xcopy /y /d "$(OpenCVDir)\x64\vc16\bin\opencv_world4110d.dll" "$(OutDir)"</Command>
       <Message>Copy the OpenCV DLL to the output folder</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
