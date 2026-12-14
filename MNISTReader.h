@@ -1,5 +1,6 @@
 #pragma once
 #include <Eigen>
+#include <cstdint>
 #include <iostream>
 #include <fstream>
 //#include <filesystem>
