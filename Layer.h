@@ -2489,14 +2489,23 @@ public:
    }
 };
 
+   // NOTE: This class is not for error handling.  It is for
+   //       recording how many mis identified classes or objects
+   //       were seen in a training pass.
+   // REVIEW: This class should probably not be here.  Consider moving
+   //         during a refactor.
    class ErrorOutput
    {
       ofstream owf;
    public:
-      ErrorOutput(string path, string name, bool append = false) : owf(path + "/" + name + ".error.csv", append ? ios::app : ios::trunc)
+      ErrorOutput(string path, string name, bool append = false)
       {
+          string err_path = path + "/" + name + ".error.csv";
+          owf.open(err_path, append ? ios::app : ios::trunc);
          // Not usually nice to throw an error out of a constructor.
-         runtime_assert(owf.is_open());
+          if (!owf.is_open()) {
+              throw runtime_error("Could not open the error file: " + err_path); 
+         }
       }
       void Write(double e)
       {
