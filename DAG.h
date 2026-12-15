@@ -1,7 +1,7 @@
 #pragma once
 // DAG.h : Header-only directed acyclic graph (DAG) objects.
 //
-// A model is built as a list of iDAGObj.  Eval is called on each object in
+// A model is built as a list of iDAG.  Eval is called on each object in
 // list order for the forward pass, and BackProp in reverse order for the
 // backward pass.  Objects pass data to each other through DAGContext objects
 // that are shared between them.
@@ -33,9 +33,9 @@ public:
    }
 };
 
-class iDAGObj {
+class iDAG {
 public:
-   virtual ~iDAGObj() = 0;
+   virtual ~iDAG() = 0;
    virtual void Eval() = 0;
    virtual void BackProp() = 0;
    virtual void Update(double eta) = 0;
@@ -44,23 +44,23 @@ public:
    virtual void ApplyStash() = 0;
    virtual  int GetID() = 0;
 };
-inline iDAGObj::~iDAGObj() {}
+inline iDAG::~iDAG() {}
 
 // Wraps an iConvoLayer (convolution or pooling).  Works on Context.m.
-class DAGConvoLayerObj : public iDAGObj
+class DAGConvoLayer : public iDAG
 {
 public:
    unsigned int ID;
    shared_ptr<iConvoLayer> pLayer;
    DAGContext& Context;
 
-   DAGConvoLayerObj(unsigned int id, shared_ptr<iConvoLayer> _pLayer, DAGContext& _pContext) :
+   DAGConvoLayer(unsigned int id, shared_ptr<iConvoLayer> _pLayer, DAGContext& _pContext) :
       ID(id),
       pLayer(std::move(_pLayer)),
       Context(_pContext)
    {}
 
-   // iDAGObj implementation
+   // iDAG implementation
    void Eval() {
       Context.m = pLayer->Eval(Context.m);
    }
@@ -82,13 +82,13 @@ public:
 };
 
 // Wraps Flatten2D.  Eval: Context.m -> Context.v.  BackProp: Context.g -> Context.m.
-class DAGFlattenObj : public iDAGObj
+class DAGFlatten : public iDAG
 {
    shared_ptr<iConvoLayer> pLayer;
    DAGContext& Context;
 public:
    unsigned int ID;
-   DAGFlattenObj(unsigned int id, shared_ptr<iConvoLayer> _pLayer, DAGContext& _pContext1 ) :
+   DAGFlatten(unsigned int id, shared_ptr<iConvoLayer> _pLayer, DAGContext& _pContext1 ) :
       ID(id),
       pLayer(std::move(_pLayer)),
       Context(_pContext1)
@@ -111,13 +111,13 @@ public:
 };
 
 // Wraps an iLayer (fully connected).  Works on Context.v and Context.g.
-class DAGLayerObj : public iDAGObj
+class DAGLayer : public iDAG
 {
    shared_ptr<iLayer> pLayer;
    DAGContext& Context;
 public:
    unsigned int ID;
-   DAGLayerObj(unsigned int id, shared_ptr<iLayer> _pLayer, DAGContext& _pContext) :
+   DAGLayer(unsigned int id, shared_ptr<iLayer> _pLayer, DAGContext& _pContext) :
       ID(id),
       pLayer( std::move(_pLayer) ),
       Context( _pContext)
@@ -146,13 +146,13 @@ public:
 //         an exit test so the copy to context only happens if needed.
 
 // Copies Context1.m to Context2.m on Eval.
-class DAGConvoContextCopyObj : public iDAGObj
+class DAGConvoContextCopy : public iDAG
 {
    DAGContext& Context1;
    DAGContext& Context2;
 public:
    unsigned int ID;
-   DAGConvoContextCopyObj(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2) :
+   DAGConvoContextCopy(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2) :
       ID(id),
       Context1(_pContext1),
       Context2(_pContext2)
@@ -169,13 +169,13 @@ public:
 };
 
 // Copies Context1.v to Context2.v on Eval.
-class DAGContextCopyObj : public iDAGObj
+class DAGContextCopy : public iDAG
 {
    DAGContext& Context1;
    DAGContext& Context2;
 public:
    unsigned int ID;
-   DAGContextCopyObj(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2) :
+   DAGContextCopy(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2) :
       ID(id),
       Context1(_pContext1),
       Context2(_pContext2)
@@ -192,7 +192,7 @@ public:
 };
 
 // Eval: Context2.v += Context1.v.  BackProp: gradient is split equally.
-class DAGAddObj : public iDAGObj
+class DAGAdd : public iDAG
 {
    DAGContext& Context1;
    DAGContext& Context2;
@@ -200,7 +200,7 @@ public:
    unsigned int ID;
    // Note: The contexts are assigned at creation time.  They can't be accessed until
    //       Eval is called.
-   DAGAddObj(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2) :
+   DAGAdd(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2) :
       ID(id),
       Context1(_pContext1),
       Context2(_pContext2)
@@ -223,7 +223,7 @@ public:
 
 // Running average of Context1.v into ContextAvg.v.  The count N is shared by
 // all DAGCompAvg objects and is reset on BackProp.
-class DAGCompAvg : public iDAGObj
+class DAGCompAvg : public iDAG
 {
    DAGContext& Context1;
    DAGContext& ContextAvg;
@@ -258,7 +258,7 @@ public:
 };
 
 // Eval and BackProp are supplied as lambdas.
-class DAGLambdaLayer : public iDAGObj
+class DAGLambdaLayer : public iDAG
 {
    std::function<void()> EvalLambda;
    std::function<void()> BackPropLambda;
@@ -287,7 +287,7 @@ public:
 // keeps it (see GetLoss).  BackProp puts the loss gradient in Context.g.
 // Label is held by reference so the caller can change it between samples.
 // For per-output accuracy statistics use DAGErrorStatsLayer (SNBranchMNIST).
-class DAGErrorLayer : public iDAGObj
+class DAGErrorLayer : public iDAG
 {
    shared_ptr<iLossLayer> pLossLayer;
    DAGContext& Context;
