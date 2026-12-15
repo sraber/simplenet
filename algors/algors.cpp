@@ -4,8 +4,11 @@
 //#define EIGEN_DONT_PARALLELIZE
 #include <Eigen>
 #ifdef USE_THREAD_POOL
-   #include <CXX11\\Tensor>
-   #include <CXX11\\ThreadPool>
+   // Eigen's Tensor module only declares ThreadPool / ThreadPoolDevice when
+   // EIGEN_USE_THREADS is defined before it is included.
+   #define EIGEN_USE_THREADS
+   #include <CXX11/Tensor>
+   #include <CXX11/ThreadPool>
 #endif
 #include <iostream>
 #include <iomanip>
@@ -24,14 +27,28 @@
 #include "fftn.h"
 #include <complex>
 
-#include <opencv2\\core.hpp>
-#include <opencv2\\highgui.hpp>
-#include <opencv2\\imgproc.hpp>
+#include <opencv2/core.hpp>
+#include <opencv2/highgui.hpp>
+#include <opencv2/imgproc.hpp>
 
 #include <SpacialTransformer.h>
 #include <CyclicVectorTransformer.h>
+#include <cstdlib>
+#include <filesystem>
 
-string path = "C:\\projects\\neuralnet\\simplenet\\algors\\results";
+// Project folder.  The build sets PROJECT_DIR (Visual Studio: $(ProjectDir) in algors.vcxproj;
+// g++/clang: -DPROJECT_DIR='R"(/path/to/algors)"').
+// Without it, paths are relative to the working directory.
+#ifdef PROJECT_DIR
+const string project_dir = PROJECT_DIR;
+#else
+const string project_dir = ".";
+#endif
+
+// Output folder for the test results.  main() creates it if it is missing.
+string path = project_dir + "/results";
+// MNIST data folder in the repo, relative to the project folder.
+const string mnist_dataroot = project_dir + "/../data/MNIST";
 
 void fft2ConCor(Matrix& m, Matrix& h, Matrix& out, int sign);
 
@@ -627,7 +644,7 @@ void TestKernelFlipper()
    // Could just build the g matrix right into the padded matrix, but for this
    // code might as well keep them seperate.
    gp.block(dp, dp, cn, cn) = g;
-   //WriteWeightsCSV wgp("C:\\projects\\neuralnet\\simplenet\\SNCVMNIST\\gp.csv");
+   //WriteWeightsCSV wgp(project_dir + "/../SNCVMNIST/gp.csv");
    //wgp.Write(gp);
 
    // Itterate through the rows and columns of the correlation plane.
@@ -668,19 +685,19 @@ void TestKernelFlipper()
    //ov1 = w * cv;
 
 
-   //WriteWeightsCSV mov1("C:\\projects\\neuralnet\\simplenet\\SNCVMNIST\\mov1.csv");
+   //WriteWeightsCSV mov1(project_dir + "/../SNCVMNIST/mov1.csv");
    //mov1.Write(dc1);
 
    // Make a row vector and perform the flattened backprop operation.
    Eigen::Map<RowVector> rv(g.data(), g.size());
    Eigen::Map<RowVector> rv1(dc1.data(), dc1.size());
 
-   ofstream fov1("C:\\projects\\neuralnet\\simplenet\\SNCVMNIST\\grv.csv", ios::trunc);
+   ofstream fov1(project_dir + "/../SNCVMNIST/grv.csv", ios::trunc);
    fov1 << rv;
    fov1.close();
 
    rv1 = rv * w;
-   ofstream frv1("C:\\projects\\neuralnet\\simplenet\\SNCVMNIST\\rv1.csv", ios::trunc);
+   ofstream frv1(project_dir + "/../SNCVMNIST/rv1.csv", ios::trunc);
    frv1 << rv1;
    frv1.close();
    OWeightsCSVFile mdc1(path,"dc1");
@@ -708,7 +725,7 @@ void TestKernelFlipper()
       }
    //------------------------------------------
 
-   //WriteWeightsCSV mrk("C:\\projects\\neuralnet\\simplenet\\SNCVMNIST\\mrk.csv");
+   //WriteWeightsCSV mrk(project_dir + "/../SNCVMNIST/mrk.csv");
    //mrk.Write(k);
 
    LinearCorrelate0(gp, k, dc2);
@@ -783,7 +800,7 @@ void TestKernelFlipper1()
    // Could just build the g matrix right into the padded matrix, but for this
    // code might as well keep them seperate.
    //gp.block(dp, dp, cn, cn) = g;
-   //WriteWeightsCSV wgp("C:\\projects\\neuralnet\\simplenet\\SNCVMNIST\\gp.csv");
+   //WriteWeightsCSV wgp(project_dir + "/../SNCVMNIST/gp.csv");
    //wgp.Write(gp);
 
    // Itterate through the rows and columns of the correlation plane.
@@ -836,7 +853,7 @@ void TestKernelFlipper1()
    //ov1 = w * cv;
 
 
-   //WriteWeightsCSV mov1("C:\\projects\\neuralnet\\simplenet\\SNCVMNIST\\mov1.csv");
+   //WriteWeightsCSV mov1(project_dir + "/../SNCVMNIST/mov1.csv");
    //mov1.Write(dc1);
 
    // Make a row vector and perform the flattened backprop operation.
@@ -874,7 +891,7 @@ void TestKernelFlipper1()
       }
    //------------------------------------------
 
-   //WriteWeightsCSV mrk("C:\\projects\\neuralnet\\simplenet\\SNCVMNIST\\mrk.csv");
+   //WriteWeightsCSV mrk(project_dir + "/../SNCVMNIST/mrk.csv");
    //mrk.Write(k);
 
    LinearCorrelate3(g, k, dc2);
@@ -1003,7 +1020,7 @@ void TestMomentum()
    std::default_random_engine generator;
    std::normal_distribution<double> distribution(0.0, 1.0);
 
-   ofstream owf(path +  "\\" + "momentum" + ".csv", ios::trunc);
+   ofstream owf(path + "/" + "momentum" + ".csv", ios::trunc);
 
    double v = 0.0;
    double avg_v = 0.0;
@@ -1081,7 +1098,7 @@ string type2str(int type) {
 void TestObjectDetection()
 {
    cv::Mat image;
-   image = cv::imread( path + "\\" + "objects.bmp", cv::IMREAD_GRAYSCALE);
+   image = cv::imread( path + "/" + "objects.bmp", cv::IMREAD_GRAYSCALE);
 
    //cout << type2str(image.type());
    //cv::cvtColor(image, image, cv::COLOR_BGR2GRAY);
@@ -1106,10 +1123,10 @@ void TestObjectDetection()
    Matrix out(rows, cols);
    LinearConvolution3(m, g, out);
 
-   //ofstream owf(path +  "\\" + "gauss" + ".csv", ios::trunc);
+   //ofstream owf(path + "/" + "gauss" + ".csv", ios::trunc);
    //owf << g;
 
-   ofstream owf(path +  "\\" + "objs" + ".csv", ios::trunc);
+   ofstream owf(path + "/" + "objs" + ".csv", ios::trunc);
    owf << out;
 
    //char c = cv::waitKey(0);
@@ -1126,8 +1143,8 @@ void TestEdgeDetect()
       MNISTReader::MNIST_list dl;
       int itodl[10];
       
-      MNISTReader reader("C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data\\train\\train-images-idx3-ubyte",
-         "C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data\\train\\train-labels-idx1-ubyte");
+      MNISTReader reader(mnist_dataroot + "/train/train-images-idx3-ubyte",
+         mnist_dataroot + "/train/train-labels-idx1-ubyte");
 
       dl = reader.read_batch(20);
       itodl[0] = 1;
@@ -1171,9 +1188,9 @@ void TestEdgeDetect()
 
       string name = "lap_edge";
 
-      MakeMatrixImage(path + "\\" + name + ".bmp", o);
+      MakeMatrixImage(path + "/" + name + ".bmp", o);
 
-      ofstream owf(path +  "\\" + name + ".csv", ios::trunc);
+      ofstream owf(path + "/" + name + ".csv", ios::trunc);
 
       // octave file format
       const static Eigen::IOFormat OctaveFmt(6, 0, ", ", ";\n", "", "", "", "");
@@ -1207,13 +1224,13 @@ void TestFilterFunction( int sm, int sh, int so, string name, fn_filter fn, fn_m
    cout << "max row: " << mr << " col:" << mc << endl;
 
    // octave file format
-   ofstream owf(path +  "\\" + name + ".csv", ios::trunc);
+   ofstream owf(path + "/" + name + ".csv", ios::trunc);
    const static Eigen::IOFormat OctaveFmt(6, 0, ", ", ";\n", "", "", "", "");
    owf << o.format(OctaveFmt);
    owf.close();
 
    ScaleToOne(o.data(), o.rows() * o.cols());
-   MakeMatrixImage(path + "\\" + name + ".bmp", o);
+   MakeMatrixImage(path + "/" + name + ".bmp", o);
 }
 
 void TestFilterFunction1D(int sm, int sh, int so, string name, fn_filter1D fn, fn_mat_shape1D shp1, fn_mat_shape1D shp2)
@@ -1228,7 +1245,7 @@ void TestFilterFunction1D(int sm, int sh, int so, string name, fn_filter1D fn, f
 
    ScaleToOne(o.data(), o.rows() * o.cols());
 
-   ofstream owf(path + "\\" + name + ".csv", ios::trunc);
+   ofstream owf(path + "/" + name + ".csv", ios::trunc);
 
    unsigned int mr = 0;
    double max = 0.0;
@@ -1428,7 +1445,7 @@ void ShiftExperiment()
    //gauss2d(m, 8.0, 31, 31);
    square(m, 8.0, 31, 31);
 
-   ofstream owf(path + "\\gauss.csv", ios::trunc);
+   ofstream owf(path + "/gauss.csv", ios::trunc);
    const static Eigen::IOFormat OctaveFmt(6, 0, ", ", ";\n", "", "", "", "");
    owf << m.format(OctaveFmt);
    owf.close();
@@ -1510,23 +1527,23 @@ void ShiftExperiment()
 
    rlft3(m.data(), mn.data(), 1, R, C, -1);
 
-   owf.open(path + "\\gaussout.csv", ios::trunc);
+   owf.open(path + "/gaussout.csv", ios::trunc);
    owf << m.format(OctaveFmt);
    owf.close();
 
-   owf.open(path + "\\greal.csv", ios::trunc);
+   owf.open(path + "/greal.csv", ios::trunc);
    owf << m_real.format(OctaveFmt);
    owf.close();
 
-   owf.open(path + "\\gimag.csv", ios::trunc);
+   owf.open(path + "/gimag.csv", ios::trunc);
    owf << m_imag.format(OctaveFmt);
    owf.close();
 
-   owf.open(path + "\\real.csv", ios::trunc);
+   owf.open(path + "/real.csv", ios::trunc);
    owf << real.format(OctaveFmt);
    owf.close();
 
-   owf.open(path + "\\imag.csv", ios::trunc);
+   owf.open(path + "/imag.csv", ios::trunc);
    owf << imag.format(OctaveFmt);
    owf.close();
 }
@@ -1617,10 +1634,18 @@ void EnviOut(char* name)
 {
    char* value = nullptr;
    std::size_t size;
+#ifdef _WIN32
    errno_t error = _dupenv_s(&value, &size, name);
+#else
+   // getenv returns a pointer into the environment; it must not be freed.
+   int error = 0;
+   value = std::getenv(name);
+#endif
    if (error == 0 && value != nullptr) {
       std::cout << "The value of " << name << " is: " << value << std::endl;
+#ifdef _WIN32
       free(value);
+#endif
    }
    else {
       std::cout << name << " is not set." << std::endl;
@@ -1739,8 +1764,8 @@ void test_transformer()
    out = vom_out[0];
 
    OWeightsCSVFile fcsv(path, "transformer");
-   MakeMatrixImage(path + "\\transformer_in.bmp", shape);
-   MakeMatrixImage(path + "\\transformer_out.bmp", out);
+   MakeMatrixImage(path + "/transformer_in.bmp", shape);
+   MakeMatrixImage(path + "/transformer_out.bmp", out);
    fcsv.Write(shape, 0);
    fcsv.Write(out, 1);
 
@@ -2080,8 +2105,8 @@ void TestFatner()
    MNISTReader::MNIST_list dl;
    int itodl[10];
 
-   MNISTReader reader("C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data\\train\\train-images-idx3-ubyte",
-      "C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(mnist_dataroot + "/train/train-images-idx3-ubyte",
+      mnist_dataroot + "/train/train-labels-idx1-ubyte");
 
    dl = reader.read_batch(20);
    itodl[0] = 1;
@@ -2099,7 +2124,7 @@ void TestFatner()
    TrasformMNISTtoMatrix(g, dl[itodl[4]].x);
    ScaleToOne(g.data(), g.rows() * g.cols());
 
-   MakeMatrixImage(path + "\\origional.bmp", g);
+   MakeMatrixImage(path + "/origional.bmp", g);
 
    Matrix h(28, 28);
    double r_c = 13.5;
@@ -2136,9 +2161,9 @@ void TestFatner()
 
    string name = "fat_four";
 
-   MakeMatrixImage(path + "\\" + name + ".bmp", o);
+   MakeMatrixImage(path + "/" + name + ".bmp", o);
 
-   ofstream owf(path + "\\" + name + ".csv", ios::trunc);
+   ofstream owf(path + "/" + name + ".csv", ios::trunc);
 
    // octave file format
    const static Eigen::IOFormat OctaveFmt(6, 0, ", ", ";\n", "", "", "", "");
@@ -2239,27 +2264,27 @@ void TestGauss2DFitter()
       dgdl(r) = g3.dgdlam;
    }
 
-   ofstream owf(path + "\\gauss.csv", ios::trunc);
+   ofstream owf(path + "/gauss.csv", ios::trunc);
    assert(owf.is_open());
    owf << gauss;
    owf.close();
 
-   owf.open(path + "\\gauss_dr.csv", ios::trunc);
+   owf.open(path + "/gauss_dr.csv", ios::trunc);
    assert(owf.is_open());
    owf << dgdr;
    owf.close();
 
-   owf.open(path + "\\gauss_test_dl.csv", ios::trunc);
+   owf.open(path + "/gauss_test_dl.csv", ios::trunc);
    assert(owf.is_open());
    owf << g2;
    owf.close();
 
-   owf.open(path + "\\gauss_dc.csv", ios::trunc);
+   owf.open(path + "/gauss_dc.csv", ios::trunc);
    assert(owf.is_open());
    owf << dgdc;
    owf.close();
 
-   owf.open(path + "\\gauss_dl.csv", ios::trunc);
+   owf.open(path + "/gauss_dl.csv", ios::trunc);
    assert(owf.is_open());
    owf << dgdl;
    owf.close();
@@ -2335,12 +2360,12 @@ void TestGauss2DFitter()
       }
    }
 
-   ofstream owf(path + "\\gauss.csv", ios::trunc);
+   ofstream owf(path + "/gauss.csv", ios::trunc);
    assert(owf.is_open());
    owf << g1;
    owf.close();
 
-   owf.open(path + "\\tofit.csv", ios::trunc);
+   owf.open(path + "/tofit.csv", ios::trunc);
    assert(owf.is_open());
    owf << f;
    owf.close();
@@ -2350,6 +2375,9 @@ int main()
 
 {
     std::cout << "Algorithm Tester!\n";
+
+    // Make sure the results folder exists before any test writes to it.
+    std::filesystem::create_directories(path);
 
     TestGauss2DFitter();
 
@@ -2575,17 +2603,17 @@ int main()
     a2 = vec1 + vec2;
     rfftsine(a2.data(), a2.size(), -1);
 
-   ofstream owf(path + "\\vec1.spectrum.csv", ios::trunc);
+   ofstream owf(path + "/vec1.spectrum.csv", ios::trunc);
    assert(owf.is_open());
    owf << s;
    owf.close();
 
-   owf.open(path + "\\a1.csv", ios::trunc);
+   owf.open(path + "/a1.csv", ios::trunc);
    assert(owf.is_open());
    owf << a1;
    owf.close();
 
-   owf.open(path + "\\a2.csv", ios::trunc);
+   owf.open(path + "/a2.csv", ios::trunc);
    assert(owf.is_open());
    owf << a2;
 
@@ -2666,16 +2694,16 @@ int main()
       }
    }
  */  
-   //ofstream owf(path + "\\c.csv", ios::trunc);
+   //ofstream owf(path + "/c.csv", ios::trunc);
    //owf << o;
    //owf.close();
    /*
-   owf.open(path + "\\real.csv", ios::trunc);
+   owf.open(path + "/real.csv", ios::trunc);
    assert(owf.is_open());
    owf << rel;
    owf.close();
 
-   owf.open(path + "\\imag.csv", ios::trunc);
+   owf.open(path + "/imag.csv", ios::trunc);
    owf << img;
    owf.close();
    */
@@ -2712,17 +2740,17 @@ int main()
          spc(row, 32) = sqrt(r * r + i * i);
       }
 
-   owf.open(path + "\\real.csv", ios::trunc);
+   owf.open(path + "/real.csv", ios::trunc);
    assert(owf.is_open());
    owf << rel;
    owf.close();
 
-   owf.open(path + "\\imag.csv", ios::trunc);
+   owf.open(path + "/imag.csv", ios::trunc);
    assert(owf.is_open());
    owf << img;
    owf.close();
 
-   owf.open(path + "\\spc.csv", ios::trunc);
+   owf.open(path + "/spc.csv", ios::trunc);
    assert(owf.is_open());
    owf << spc;
    owf.close();

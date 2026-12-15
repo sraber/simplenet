@@ -1,5 +1,6 @@
 #include <math.h>
 #include <memory>
+#include <vector>
 #define SWAP(a,b) tempr=(a);(a)=(b);(b)=tempr
 
 #define PI 3.141592653589793
@@ -281,39 +282,39 @@ void ChirpZ( double* s, long n, int is )
 int n2 = n >> 1;
 const int m = 2 * nearest_power_ceil(n+1);
 
-std::auto_ptr<double> t(new double[m]);
-std::auto_ptr<double> w(new double[m]);
-std::auto_ptr<double> dw(new double[m]);
+std::vector<double> t(m);
+std::vector<double> w(m);
+std::vector<double> dw(m);
 
 double *p1, *p2;
 double *e1, *e2;
 
-p1 = t.get();
+p1 = t.data();
 e1 = p1 + n;
 e2 = p1 + m;
 p2 = s;
 for(;p1<e1;p1++,p2++){ *p1 = *p2; }
 for(;p1<e2;p1++){      *p1 = 0.0; }
 
-MakeRabinerChirp1(w.get(),m,n2,is);
-MakeRabinerChirp1(dw.get(),m,n2,-is);
+MakeRabinerChirp1(w.data(),m,n2,is);
+MakeRabinerChirp1(dw.data(),m,n2,-is);
 
-ComplexMultiplyEquals( t.get(), w.get(), n2 ); // s = s * w for elements 0 to n-1
+ComplexMultiplyEquals( t.data(), w.data(), n2 ); // s = s * w for elements 0 to n-1
 
 //******** Convolution ***************
-four1(t.get(),m,1);
-four1(dw.get(),m,1);
-ComplexMultiplyEquals( t.get(), dw.get(), m>>1 );
-four1(t.get(),m,-1);
+four1(t.data(),m,1);
+four1(dw.data(),m,1);
+ComplexMultiplyEquals( t.data(), dw.data(), m>>1 );
+four1(t.data(),m,-1);
 //************************************
 
-ComplexMultiplyEquals( t.get(), w.get(), n2 );
+ComplexMultiplyEquals( t.data(), w.data(), n2 );
 
 // Transfer results to input/output vector.
 const long m2 = m >> 1;
 const double mul = 1.0/(double)(m2);
 p1 = s;
-p2 = t.get();
+p2 = t.data();
 e1 = p1 + n;
 for(;p1<e1;p1++,p2++){ *p1 = *p2 * mul; }
 }
