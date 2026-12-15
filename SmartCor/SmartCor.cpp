@@ -100,9 +100,11 @@ public:
       runtime_assert(owf.is_open());
       runtime_assert(fl);
 
-      for (int i = 0; i < fl->dW.size();i++) {
-         owf << fl->dW[i].blueNorm();
-         if (i < fl->dW.size() - 1) {
+      // The weight gradient now lives in the layer's optimizer.
+      const int n = (int)fl->W.size();
+      for (int i = 0; i < n; i++) {
+         owf << fl->pOptomizer->WeightGrad(i).blueNorm();
+         if (i < n - 1) {
             owf << ",";
          }
       }
@@ -267,7 +269,7 @@ public:
    }
 };
 
-class FL2Debug : public FilterLayer2D::iCallBack
+class FL2Debug : public iCallBackSink
 {
    string Name;
    void HitKey() {
@@ -277,21 +279,22 @@ class FL2Debug : public FilterLayer2D::iCallBack
    }
 public:
    FL2Debug(string name) : Name(name) {}
-   // Inherited via iCallBack
-   //void Propeties(const bool& no_bias, const vector_of_matrix& x, const vector_of_matrix& w, const vector_of_matrix& dw, const vector_of_number& b, const vector_of_number& db, const vector_of_matrix& z) override
-   //{
-   //   cout << "W[0] norm: " << w[0].blueNorm() << endl << "16 x 16 center: " << endl << w[0].block(8, 8, 16, 16) << endl;
-   //   HitKey();
-   //}
-   void Propeties(const bool& no_bias, const vector_of_matrix& x, const vector_of_matrix& w, const vector_of_matrix& dw, const vector_of_number& b, const vector_of_number& db, const vector_of_matrix& z) override
+   // Inherited via iCallBackSink
+   // FilterLayer2D sends a map of named properties.  The EvalPreActivation and
+   // EvalPostActivation callbacks provide X, W, dW (kernel 0 gradient) and Z.
+   void Properties(std::map<string, CallBackObj>& props) override
    {
-      cout << Name << endl << "Norms:" << endl
-         << "X: " << x[0].blueNorm()
-         << " W: " << w[0].blueNorm()
-         << " dW: " << dw[0].blueNorm()
-         << " Z: " << z[0].blueNorm() << endl;
+      auto has = [&](const char* k) { return props.find(k) != props.end(); };
+      cout << Name << endl << "Norms:" << endl;
+      if (has("X"))  { cout << "X: " << props["X"].vm.get()[0].blueNorm(); }
+      if (has("W"))  { cout << " W: " << props["W"].vm.get()[0].blueNorm(); }
+      if (has("dW")) { cout << " dW: " << props["dW"].m.get().blueNorm(); }
+      if (has("Z"))  { cout << " Z: " << props["Z"].vm.get()[0].blueNorm(); }
+      cout << endl;
 
-      cout << x[0].block(12, 12, 10, 10) << endl;
+      if (has("X")) {
+         cout << props["X"].vm.get()[0].block(12, 12, 10, 10) << endl;
+      }
 
       //HitKey();
    }
@@ -322,6 +325,7 @@ void InitSmartCorA(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToRandom>(0.1)),
          //dynamic_pointer_cast<iGetWeights>(make_shared<InitSmartCorConvoLayer>(pattern_size, pattern_center, pattern_size / 4, 3)),
+         make_shared<optoAverage>(),
          true);
 
       //pl->SetEvalPreActivationCallBack(make_shared<FL2Debug>("Pre"));
@@ -375,6 +379,7 @@ void InitSmartCorB(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          //dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToRandom>(0.1)),
          dynamic_pointer_cast<iGetWeights>(make_shared<InitSmartCorConvoLayer>(pattern_size, pattern_center, pattern_size / 4, 2)),
+         make_shared<optoAverage>(),
          true);
 
       //pl->SetEvalPreActivationCallBack(make_shared<FL2Debug>("Pre"));
@@ -402,6 +407,7 @@ void InitSmartCorB(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          //dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToRandom>(0.01)),
          dynamic_pointer_cast<iGetWeights>(make_shared<InitSmartCorConvoLayer>( pattern_size, pattern_center, pattern_size / 4, 2, 2)),
+         make_shared<optoAverage>(),
          true);
 
       //pl->SetEvalPreActivationCallBack(make_shared<FL2Debug>("Pre"));
@@ -454,6 +460,7 @@ void InitSmartCor(bool restore)
                            restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) : 
                                      //dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
                                      dynamic_pointer_cast<iGetWeights>( make_shared<InitSmartCorConvoLayer>(pattern_size, pattern_center, pattern_size/4, 2)),
+                           make_shared<optoAverage>(),
                            true )
                            );
    l++;

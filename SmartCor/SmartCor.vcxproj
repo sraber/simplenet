@@ -146,6 +146,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="..\bmp.cpp" />
+    <ClCompile Include="..\fft2convo.cpp" />
+    <ClCompile Include="..\fftn.cpp" />
     <ClCompile Include="..\utility.cpp" />
     <ClCompile Include="SmartCor.cpp" />
   </ItemGroup>
