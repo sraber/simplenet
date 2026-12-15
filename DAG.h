@@ -53,19 +53,25 @@ public:
    unsigned int ID;
    shared_ptr<iConvoLayer> pLayer;
    DAGContext& Context;
+   // Set false on the first layer of a network to skip computing the
+   // gradient with respect to the input, which nothing uses.
+   bool WantBackpropGrad;
 
-   DAGConvoLayer(unsigned int id, shared_ptr<iConvoLayer> _pLayer, DAGContext& _pContext) :
+   DAGConvoLayer(unsigned int id, shared_ptr<iConvoLayer> _pLayer, DAGContext& _pContext, bool want_backprop_grad = true) :
       ID(id),
       pLayer(std::move(_pLayer)),
-      Context(_pContext)
+      Context(_pContext),
+      WantBackpropGrad(want_backprop_grad)
    {}
+
+   shared_ptr<iConvoLayer> GetLayer() { return pLayer; }
 
    // iDAG implementation
    void Eval() {
       Context.m = pLayer->Eval(Context.m);
    }
    void BackProp() {
-      Context.m = pLayer->BackProp(Context.m);
+      Context.m = pLayer->BackProp(Context.m, WantBackpropGrad);
    }
    void Update(double eta) { pLayer->Update(eta); }
    void Save(shared_ptr<iPutWeights> _pOut) { pLayer->Save(_pOut); }
@@ -93,6 +99,7 @@ public:
       pLayer(std::move(_pLayer)),
       Context(_pContext1)
    {}
+   shared_ptr<iConvoLayer> GetLayer() { return pLayer; }
    void Eval() {
       Context.v = pLayer->Eval(Context.m)[0].col(0);
    }
@@ -122,6 +129,7 @@ public:
       pLayer( std::move(_pLayer) ),
       Context( _pContext)
    {}
+   shared_ptr<iLayer> GetLayer() { return pLayer; }
    void Eval() {
       Context.v = pLayer->Eval(Context.v);
    }

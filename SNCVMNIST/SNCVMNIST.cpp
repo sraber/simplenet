@@ -1,18 +1,7 @@
 // SNCVMNIST.cpp : This file contains the 'main' function. Program execution begins and ends there.
 //
-//#define LOGPOLAR
-#ifdef LOGPOLAR
-   const int INPUT_ROWS = 32;
-   const int INPUT_COLS = 32;
-#else
-   const int INPUT_ROWS = 28;
-   const int INPUT_COLS = 28;
-#endif
-//#define FFT
-//#define CYCLIC
-//#define RETRY 1
-#define SGD
-
+// Convolutional networks on MNIST.  The models are in the models folder; pick
+// one with --model=<name> (see RegisterModels and the list command).
 #include <Eigen>
 #include <iostream>
 #include <iomanip>
@@ -42,14 +31,9 @@
 #endif
 
 #include <LogPolar.h>
+#include "models/callbacks.h"
 
 
-typedef vector< shared_ptr<Layer> > layer_list;
-typedef vector< shared_ptr<iConvoLayer> > convo_layer_list;
-convo_layer_list ConvoLayerList;
-layer_list LayerList;
-
-shared_ptr<iLossLayer> loss;
 // Project folder.  The build sets PROJECT_DIR (Visual Studio: $(ProjectDir) in SNCVMNIST.vcxproj;
 // g++/clang: -DPROJECT_DIR='R"(/path/to/SNCVMNIST)"').
 // Without it, paths are relative to the working directory.
@@ -63,7 +47,6 @@ const std::filesystem::path project_dir = ".";
 string path = (project_dir / "weights").string();
 // Default MNIST data folder, relative to the project folder.  Can be changed on the command line.
 const string default_dataroot = (project_dir / ".." / "data" / "MNIST").string();
-string model_name = "layer";
 
 // Returns the key pressed, or -1 if none is waiting.
 // On Linux and macOS the terminal is line buffered, so type the key and press Enter.
@@ -85,86 +68,7 @@ int getch_noblock() {
 #endif
 }
 
-class myAveFlattenCallBack : public iCallBackSink
-{
-   Matrix avg;
-   bool bFirst = true;
-   iColVector counts;
-   string file_path;  // Need this becuse the global is gone by the time destructor is called.
-public:
-   static int label;
-   myAveFlattenCallBack( string fp ) : counts(10), file_path(fp) {
-      counts.setConstant(1);
-   }
-   ~myAveFlattenCallBack() {
-      OWeightsCSVFile o(file_path, "avg");
-      o.Write(avg, 0);
-   }
-   // Inherited via iCallBackSink
-   void Properties(std::map<string, CallBackObj>& props) override
-   {
-      const vector_of_matrix& z = props["Z"].vm.get();
-      if (bFirst) {
-         bFirst = false;
-         int rows = z[0].rows();
-         avg.resize(rows, 10);
-         avg.setZero();
-      }
-      // REVIEW: One problem now is that all patterns are averaged, even ones that don't lead to
-      //         a correct answer.  Hard to stop this using this debugging mechanism becuse here
-      //         we do not yet know if the answer is correct or not.
-      double a = 1.0 / counts[label];
-      double b = 1.0 - a;
-      counts[label] += 1;
-
-      avg.col(label) = a * z[0].col(0) + b * avg.col(label);
-   }
-};
-int myAveFlattenCallBack::label = 0;
-shared_ptr<iCallBackSink> ACB;// = make_shared<myAveFlattenCallBack>(path);
-
-class myVMCallBack : public iCallBackSink
-{
-   string w;
-public:
-   myVMCallBack(string what) { w = what; }
-   // Inherited via iCallBackSink
-   void Properties(std::map<string, CallBackObj>& props) override
-   {
-      if (props["ID"].i == FilterLayer2D::Backprop1) {
-         const vector_of_matrix& z = props[w].vm.get();
-         cout << w << ":" << endl;
-         int count = 0;
-         for (auto m : z) {
-            cout << count++ << ": " << m.norm() << " | " << endl;
-         }
-         // For examining the Jacobian of the Spectral Pool.
-         //cout << "Norm J:" << endl << props["J"].m.get() << endl;
-      }
-   }
-};
-
-class myMCallBack : public iCallBackSink
-{
-   string w;
-public:
-   myMCallBack(string what) { w = what; }
-   // Inherited via iCallBackSink
-   void Properties(std::map<string, CallBackObj>& props) override
-   {
-      const ColVector& z = props[w].cv.get();
-      //cout << w << ":" << endl;
-
-         cout << z.transpose() << endl;
-
-      // For examining the Jacobian of the Spectral Pool.
-      //cout << "Norm J:" << endl << props["J"].m.get() << endl;
-   }
-};
-
-shared_ptr<iCallBackSink> MCB; // = make_shared<myVMCallBack>("dW");
-shared_ptr<iCallBackSink> MCB1;// = make_shared<myMCallBack>("Z");
-shared_ptr<iCallBackSink> MCB2;// = make_shared<myMCallBack>("J");
+// The debug callback sinks (myAveFlattenCallBack, MCB, ...) are in models/callbacks.h.
 
 // ---------------------------------------------------
 // Special layer to remove mean.
@@ -613,15 +517,6 @@ void LinearCorrelate3( Matrix& m, Matrix& h, Matrix& out )
 }
 
 
-/*
-// REVIEW:  Just thinking about a model class.
-struct SNModel {
-   layer_list LayerList;
-   convo_layer_list ConvoLayerList;
-   SNModel() {}
-
-};
-*/
 
 class GradOutput
 {
@@ -704,823 +599,177 @@ int GetLabel(ColVector& lv)
 }
 
 //---------------------------------------------------------------------------------
-//                         Big Kernel Method
+// Big Kernel Method code removed.  See an earlier version of this file (before
+// the model factory change, issues #12 and #13) to review that code.
+// The LeNet5, LPSpec and TestSpec models were removed at the same time.
+//---------------------------------------------------------------------------------
+
+//---------------------------------------------------------------------------------
+//                         Models
 //
+// Each model lives in its own header in the models folder and implements
+// iModelFactory (models/iModelFactory.h).  To add a model, write its header,
+// include it here, and add one Register line to RegisterModels.
+// Pick a model on the command line with --model=<name>.
+//
+#include "models/LeNet5A.h"
+#include "models/LPModel.h"
 
-class InitBigKernelConvoLayer : public iGetWeights{
-   MNISTReader::MNIST_list dl;
-   int itodl[10];
+std::map<string, shared_ptr<iModelFactory>> Models;
+void Register(shared_ptr<iModelFactory> f) { Models[f->Name()] = f; }
+
+void RegisterModels()
+{
+   Register(make_shared<LeNet5AModel>());
+   Register(make_shared<LPModel>("LP2", "LP2/LP2C1", 2, 16,
+               []() -> unique_ptr<iActive> { return make_unique<actSigmoid>(); }, true));
+   Register(make_shared<LPModel>("LP3", "LP3/LP3C1", 3, 32,
+               []() -> unique_ptr<iActive> { return make_unique<actLeakyReLU>(0.01); }));
+}
+
+// The model used when --model is not given on the command line.
+string model_key = "LeNet5A";
+
+iModelFactory& GetModel()
+{
+   auto it = Models.find(model_key);
+   if (it == Models.end()) {
+      throw runtime_error("Unknown model: " + model_key + ".  Use the list command to see the models.");
+   }
+   return *it->second;
+}
+
+void ListModels()
+{
+   cout << "Models (--model=<name>):" << endl;
+   for (auto& m : Models) {
+      ModelConfig c = m.second->Config();
+      cout << "   " << m.first << (m.first == model_key ? " (default)" : "")
+           << "\tinput: " << (c.input == InputFormat::LogPolar ? "log-polar " : "Cartesian ") << c.rows << "x" << c.cols
+           << "\tcorrelation: " << (c.method == CorrMethod::FFT ? "FFT" : "discrete")
+           << (c.type == CorrType::CyclicY ? ", cyclic Y" : ", flat")
+           << "\tweights: " << m.second->FileName() << endl;
+   }
+}
+
+// Prints the active model and options.
+void PrintModelInfo(iModelFactory& M)
+{
+   ModelConfig c = M.Config();
+   cout << "Model: " << M.Name() << "  (weights: " << M.FileName() << ")" << endl;
+   cout << "Input: " << (c.input == InputFormat::LogPolar ? "log-polar " : "Cartesian ") << c.rows << "x" << c.cols << endl;
+   cout << "Correlation: " << (c.method == CorrMethod::FFT ? "FFT" : "discrete")
+        << (c.type == CorrType::CyclicY ? ", cyclic in the row (Y) direction" : ", flat") << endl;
+}
+
+//---------------------------------------------------------------------------------
+// Turns an MNIST sample into the network input, according to the model's
+// input format.  Used by every function that feeds the network.
+class InputPreparer
+{
+   ModelConfig cfg;
+   LogPolarSupportMatrix lpsm;
+   Matrix temp;
 public:
-   InitBigKernelConvoLayer(){
-      MNISTReader reader(default_dataroot + "/train/train-images-idx3-ubyte",
-                         default_dataroot + "/train/train-labels-idx1-ubyte");
-
-      dl = reader.read_batch(20);
-      itodl[0] = 1;
-      itodl[1] = 14;
-      itodl[2] = 5;
-      itodl[3] = 12;
-      itodl[4] = 2;
-      itodl[5] = 0;
-      itodl[6] = 13;
-      itodl[7] = 15;
-      itodl[8] = 17;
-      itodl[9] = 4;
-   }
-   void ReadConvoWeight(Matrix& m, int k) {
-      if (k > 9) {
-         m.setZero();
-         return;
+   InputPreparer(const ModelConfig& _cfg) : cfg(_cfg), temp(28, 28)
+   {
+      if (cfg.input == InputFormat::LogPolar) {
+         lpsm = PrecomputeLogPolarSupportMatrix(28, 28, cfg.rows, cfg.cols);
       }
-      assert(m.rows() == 28 && m.cols() == 28);
-      TrasformMNISTtoMatrix(m, dl[ itodl[k] ].x );
-      ScaleToOne(m.data(), (int)(m.rows() * m.cols()));
-
-      //cout << "Read " << pathname << endl;
-      //cout << m << endl;
+      else {
+         runtime_assert(cfg.rows == 28 && cfg.cols == 28);
+      }
    }
-   void ReadConvoBias(Matrix& w, int k) {
-      w.setZero();
+   // The 28x28 image, scaled to [0,1].
+   const Matrix& Cartesian(ColVector& x)
+   {
+      TrasformMNISTtoMatrix(temp, x);
+      ScaleToOne(temp.data(), (int)(temp.rows() * temp.cols()));
+      return temp;
    }
-   void ReadFC(Matrix& m) {
-      throw runtime_error("InitBigKernelConvoLayer::ReadFC not implemented");
+   void Prepare(ColVector& x, Matrix& out)
+   {
+      Cartesian(x);
+      if (cfg.input == InputFormat::LogPolar) {
+         out.resize(cfg.rows, cfg.cols);
+         ConvertToLogPolar(temp, out, lpsm);
+      }
+      else {
+         out = temp;
+      }
    }
 };
 
-class InitBigKernelFCLayer : public iGetWeights{
-
-public:
-   InitBigKernelFCLayer(){
-   }
-
-   void ReadConvoWeight(Matrix& w, int k) {
-      throw runtime_error("InitBigKernelFCLayer::ReadConvoWeight not implemented");
-   }
-   void ReadConvoBias(Matrix& w, int k) {
-      throw runtime_error("InitBigKernelFCLayer::ReadConvoBias not implemented");
-   }
-   void ReadFC(Matrix& m) {
-      assert(m.rows() == 10);
-      int step = (int)m.cols() / 10;
-      assert(step == 14 * 14);
-      Matrix pass_field(14, 14);
-      pass_field.setZero();
-      int pass_rad2 = 4 * 4;
-      for (int r = 0; r < 14; r++) {
-         int r2 = r * r;
-         for (int c = 0; c < 14; c++) {
-            int c2 = c * c;
-            if ((r2 + c2) <= pass_rad2) {
-               pass_field(r, c) = 0.01;
-            }
-         }
-      }
-      Eigen::Map<RowVector> rv_pass_field(pass_field.data(), pass_field.size());
-      for (int i = 0; i < 10; i++) {
-         int pos = i * step;
-         m.row(i).setZero();
-         m.block(i, pos, 1, step) = rv_pass_field;
-      }
-      
-      // Make sure the bias row is zero.
-      m.rightCols(1).setConstant(0.0);
-   }
-};
-
-/*
 //---------------------------------------------------------------------------------
-void InitBigKernelModel(bool restore)
+// DAG list helpers.
+
+// Forward pass.  Returns the network output.  The loss is in M.Loss().
+ColVector Forward(iModelFactory& M, dag_list& L, const Matrix& in, const ColVector& y)
 {
-   model_name = "BKM5";
-   ConvoLayerList.clear();
-   LayerList.clear();
-
-   // Convolution Layer 1 -----------------------------------------
-   // Type: FilterLayer2D
-   int size_in  = 28;
-   int size_out = 14;
-   int kern = 28;
-   int pad = 7;
-   int kern_per_chn = 5;
-   int chn_in = 1;
-   int chn_out = kern_per_chn * chn_in;
-
-   int l = 1; // Layer counter
-   //                 Size input_size, int input_padding, int input_channels, Size output_size, Size kernel_size, int kernel_number, iActive* _pActive, shared_ptr<iInitWeights> _pInit 
-   ConvoLayerList.push_back( make_shared<FilterLayer2D>(clSize(size_in, size_in), chn_in, clSize(size_out, size_out), clSize(kern, kern), kern_per_chn, 
-                           make_unique<actReLU>(), 
-                           restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l++))) : 
-                                     dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in) ),
-                           true) ); // No bias
-                      //               dynamic_pointer_cast<iGetWeights>( make_shared<InitBigKernelConvoLayer>()),
-
-   // Flattening Layer 2 --------------------------------------------
-   // Type: Flatten2D
-   size_in  = size_out;
-   chn_in = chn_out;
-   size_out = size_in * size_in * chn_in;
-   chn_out = 1;
-   ConvoLayerList.push_back( make_shared<Flatten2D>(clSize(size_in, size_in), chn_in) );
-   l++;
-   //--------- setup the fully connected network -----------------
-
-   // Fully Connected Layer 1
-   // Type: SoftMAX
-   size_in = size_out;
-   size_out = 10;
-   LayerList.push_back(make_shared<Layer>(size_in, size_out,make_unique<actSoftMax>(), 
-                           restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l++))) : 
-                                     dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in))) );
-                                //     dynamic_pointer_cast<iGetWeights>( make_shared<InitBigKernelFCLayer>())) );
-   l++;
-
-   // Loss Layer - Not part of network, must be called seperatly.
-   // Type: LossCrossEntropy
-   loss = make_shared<LossL2>(size_out, 1);   
-   //--------------------------------------------------------------
-
+   DAGContext& C = M.Context();
+   C.Reset();
+   C.m[0] = in;
+   M.Label() = y;
+   for (auto& d : L) { d->Eval(); }
+   return C.v;
 }
-//---------------------------- End Big Kernel Method -------------------------------------
-//---------------------------- LeNet-5 -------------------------------------------
-// LeNet 5 1 chn --> 6 chn -- pool 2 --> (14,14) --> convo 16 (16 * 6 in)[I think] --> pool 2 --> 7
-// 
-void InitLeNet5Model( bool restore )
+
+// Backward pass.  Call after Forward.
+void Backward(dag_list& L)
 {
-   model_name = "LeNet5";
-   ConvoLayerList.clear();
-   LayerList.clear();
-
-   // Convolution Layer 1
-   // Type: FilterLayer2D
-
-   int size_in  = 28;
-   int size_out = 28;
-   int kern_per_chn = 6;
-   int chn_in = 1;
-   int chn_out = kern_per_chn * chn_in;
-   int kern = 5;
-
-   int l = 1; // Layer counter
-   //                 Size input_size, int input_padding, int input_channels, Size output_size, Size kernel_size, int kernel_number, iActive* _pActive, shared_ptr<iInitWeights> _pInit 
-   ConvoLayerList.push_back( make_shared<FilterLayer2D>( clSize(size_in, size_in), chn_in, clSize(size_out, size_out), clSize(kern, kern), kern_per_chn, 
-//                          make_unique<actLeakyReLU(size_out * size_out, 0.01), 
-                          make_unique<actTanh>(), 
-                           restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) : 
-                                     dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in))) );
-   l++;
-   //----------------------------------------------------------------------------------
-   // Pooling Layer 2
-   // Type: poolAvg3D
-   size_in  = size_out;
-   size_out = 14;
-   chn_in = chn_out;
-   chn_out = 16;
-   assert(!(size_in % size_out));
-   vector_of_colvector_i maps(chn_out);
-   int k;
-   k = 0;  maps[k].resize(3); maps[k](0) = 0; maps[k](1) = 1; maps[k](2) = 2;
-   k = 1;  maps[k].resize(3); maps[k](0) = 1; maps[k](1) = 2; maps[k](2) = 3;
-   k = 2;  maps[k].resize(3); maps[k](0) = 2; maps[k](1) = 3; maps[k](2) = 4;
-   k = 3;  maps[k].resize(3); maps[k](0) = 3; maps[k](1) = 4; maps[k](2) = 5;
-   k = 4;  maps[k].resize(3); maps[k](0) = 0; maps[k](1) = 4; maps[k](2) = 5;
-   k = 5;  maps[k].resize(3); maps[k](0) = 0; maps[k](1) = 1; maps[k](2) = 5;
-   k = 6;  maps[k].resize(4); maps[k](0) = 0; maps[k](1) = 1; maps[k](2) = 2;  maps[k](3) = 3;
-   k = 7;  maps[k].resize(4); maps[k](0) = 1; maps[k](1) = 2; maps[k](2) = 3;  maps[k](3) = 4;
-   k = 8;  maps[k].resize(4); maps[k](0) = 2; maps[k](1) = 3; maps[k](2) = 4;  maps[k](3) = 5;
-   k = 9;  maps[k].resize(4); maps[k](0) = 0; maps[k](1) = 3; maps[k](2) = 4;  maps[k](3) = 5;
-   k = 10;  maps[k].resize(4); maps[k](0) = 0; maps[k](1) = 1; maps[k](2) = 4;  maps[k](3) = 5;
-   k = 11;  maps[k].resize(4); maps[k](0) = 0; maps[k](1) = 1; maps[k](2) = 2;  maps[k](3) = 5;
-   k = 12;  maps[k].resize(4); maps[k](0) = 0; maps[k](1) = 1; maps[k](2) = 3;  maps[k](3) = 4;
-   k = 13;  maps[k].resize(4); maps[k](0) = 1; maps[k](1) = 2; maps[k](2) = 4;  maps[k](3) = 5;
-   k = 14;  maps[k].resize(4); maps[k](0) = 0; maps[k](1) = 2; maps[k](2) = 3;  maps[k](3) = 5;
-   k = 15;  maps[k].resize(6); maps[k](0) = 0; maps[k](1) = 1; maps[k](2) = 2;  maps[k](3) = 3;  maps[k](4) = 4;  maps[k](5) = 5;
-
-   //                                    poolMax3D(Size input_size, int input_channels, Size output_size, int output_channels, vector_of_colvector_i& output_map) 
-   ConvoLayerList.push_back(make_shared<poolMax3D>(clSize(size_in, size_in), chn_in, clSize(size_out, size_out), chn_out, maps));
-   l++;  //Need to account for each layer when restoring.
-   //--------------------------------------------------------------------------------------
-   // Convolution Layer 3
-   // Type: FilterLayer2D
-   size_in  = size_out;
-   size_out = 10; // due to zero padding.
-   kern_per_chn = 1;
-   chn_in = chn_out;
-   chn_out = kern_per_chn * chn_in;
-   kern = 5;
-   //                 Size input_size, int input_padding, int input_channels, Size output_size, Size kernel_size, int kernel_number, iActive* _pActive, shared_ptr<iInitWeights> _pInit 
-   ConvoLayerList.push_back( make_shared<FilterLayer2D>(clSize(size_in, size_in), chn_in, clSize(size_out, size_out), clSize(kern, kern), kern_per_chn, 
-//                          make_unique<actLeakyReLU(size_out * size_out, 0.01), 
-                          make_unique<actTanh>(), 
-                           restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) : 
-                                     dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in))) );
-   l++;
-   //----------------------------------------------------------------------------------
-
-   // Pooling Layer 4
-   // Type: poolAvg3D
-    chn_in = chn_out;
-    chn_out = 1;  // Pool all layers into one layer.
-   vector_of_colvector_i maps4(1);
-   maps4[0].resize(chn_in); 
-   for (int i = 0; i < chn_in; i++) { maps4[0](i) = i; }
-   size_in  = size_out;
-   size_out = 5;
-
-   assert(!(size_in % size_out));
-   ConvoLayerList.push_back(make_shared<poolMax3D>(clSize(size_in, size_in), chn_in, clSize(size_out, size_out), chn_out, maps4));
-   l++;
-   //----------------------------------------------------------------------------------
-
-   // Convolution Layer 5
-   // Type: FilterLayer2D
-   size_in  = size_out;
-   size_out = 1;
-   kern_per_chn = 120;
-   chn_in = chn_out;
-   chn_out = kern_per_chn * chn_in;
-   kern = 5;
-   //                 Size input_size, int input_padding, int input_channels, Size output_size, Size kernel_size, int kernel_number, iActive* _pActive, shared_ptr<iInitWeights> _pInit 
-   ConvoLayerList.push_back( make_shared<FilterLayer2D>(clSize(size_in, size_in), chn_in, clSize(size_out, size_out), clSize(kern, kern), kern_per_chn, 
-//                          make_unique<actLeakyReLU(size_out * size_out, 0.01), 
-                          make_unique<actTanh>(), 
-                           restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) : 
-                                     dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in))) );
-   l++;
-   //----------------------------------------------------------------------------------
-   // Flattening Layer 6
-   // Type: Flatten2D
-   size_in  = size_out;
-   chn_in = chn_out;
-   size_out = size_in * size_in * chn_in;
-   chn_out = 1;
-   ConvoLayerList.push_back( make_shared<Flatten2D>(clSize(size_in, size_in), chn_in) );
-   l++;  //Need to account for each layer when restoring.
-
-   //--------- setup the fully connected network -----------------
-
-   // Fully Connected Layer 1
-   // Type: ReLU
-   size_in = size_out;
-   size_out = 84;
-   LayerList.push_back(make_shared<Layer>(size_in, size_out,make_unique<actTanh>(), 
-                           restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) : 
-                                     dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, 1))) );
-   l++;
-   //----------------------------------------------------------------------------------
-
-   // Fully Connected Layer 2
-   // Type: SoftMAX
-   size_in = size_out;
-   size_out = 10;
-   LayerList.push_back(make_shared<Layer>(size_in, size_out,make_unique<actSoftMax>(), 
-                           restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l++))) : 
-                                     dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, 1))) );
-
-   // Loss Layer - Not part of network, must be called seperatly.
-   loss = make_shared<LossCrossEntropy>(size_out, 1);   
-   //--------------------------------------------------------------
-
+   for (auto it = L.rbegin(); it != L.rend(); ++it) { (*it)->BackProp(); }
 }
-//------------------------------- End LeNet-5 -------------------------------------
-*/
-//---------------------------------------------------------------------------------
-void InitLeNet5AModel(bool restore)
+
+void UpdateAll(dag_list& L, double eta)
 {
-   model_name = "LeNet5/LeNet5A";
-   ConvoLayerList.clear();
-   LayerList.clear();
-
-   optoADAM::B1 = 0.9;
-   optoADAM::B2 = 0.999;
-   optoLowPass::Momentum = 0.8;
-
-   //typedef optoLowPass OPTO;
-   typedef optoADAM OPTO;
-
-   int l = 1; // Layer counter
-
-   // Convolution Layer -----------------------------------------
-   // Type: FilterLayer2D
-   int size_in  = 28;
-   int size_out = 28;
-   int kern = 5;
-   int chn_in = 1;
-   int chn_out = 6;
-   ConvoLayerList.push_back( make_shared<FilterLayer2D>(clSize(size_in, size_in), chn_in, clSize(size_out, size_out), clSize(kern, kern), chn_out,
-                          make_unique<actTanh>(), 
-                           restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) : 
-                                     dynamic_pointer_cast<iGetWeights>( make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
-                           make_shared<OPTO>(),
-                           false) ); // No bias - false -> use bias
-   l++;
-   //---------------------------------------------------------------
-   // 
-   // Pooling Layer 2 ----------------------------------------------
-   // Type: poolAvg2D
-   size_in  = size_out;
-   size_out = 14;
-   chn_in = chn_out;
-
-   assert(!(size_in % size_out));
-   ConvoLayerList.push_back(make_shared<poolAvg2D>(clSize(size_in, size_in), chn_in, clSize(size_out, size_out)));
-   l++;  //Need to account for each layer when restoring.
-   //---------------------------------------------------------------
-
-   // Convolution Layer 3 -----------------------------------------
-   // Type: FilterLayer2D
-   size_in  = size_out;
-   size_out = 10;
-   kern = 5;
-   chn_in = chn_out;
-   chn_out = 16;
-   ConvoLayerList.push_back( make_shared<FilterLayer2D>(clSize(size_in, size_in), chn_in, clSize(size_out, size_out), clSize(kern, kern), chn_out,
-                          make_unique<actTanh>(),
-                           restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) : 
-                                     dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
-      make_shared<OPTO>()));
-   l++;
-   //---------------------------------------------------------------
-   //
-   // Pooling Layer 4 ----------------------------------------------
-   // Type: poolAvg2D
-   size_in  = size_out;
-   size_out = 5;
-   chn_in = chn_out;
-
-   assert(!(size_in % size_out));
-   ConvoLayerList.push_back(make_shared<poolAvg2D>(clSize(size_in, size_in), chn_in, clSize(size_out, size_out)));
-   l++;  //Need to account for each layer when restoring.
-   //---------------------------------------------------------------      
-  
-   // Convolution Layer 5 -----------------------------------------
-   // Type: FilterLayer2D
-   size_in = size_out;
-   size_out = 1;
-   kern = 5;
-   chn_in = chn_out;
-   chn_out = 120;
-   ConvoLayerList.push_back(make_shared<FilterLayer2D>(clSize(size_in, size_in), chn_in, clSize(size_out, size_out), clSize(kern, kern), chn_out,
-                           make_unique<actReLU>(),
-                              restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-                                        dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
-      make_shared<OPTO>()));
-   l++;
-   //---------------------------------------------------------------
-  
-
-   // Flattening Layer --------------------------------------------
-   // Type: Flatten2D
-   size_in  = size_out;
-   chn_in = chn_out;
-   size_out = size_in * size_in * chn_in;
-   chn_out = 1;
-   ConvoLayerList.push_back( make_shared<Flatten2D>(clSize(size_in, size_in), chn_in) );
-   l++;
-   //---------------------------------------------------------------      
-
-   //--------- setup the fully connected network -------------------------------------------------------------------------
-
-   // Fully Connected Layer ---------------------------------------
-   // Type: ReLU
-   size_in = size_out;
-   size_out = 84;
-   LayerList.push_back(make_shared<Layer>(size_in, size_out,make_unique<actReLU>(), 
-                           restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) : 
-                                     dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
-      make_shared<OPTO>()));
-   l++;
-   //---------------------------------------------------------------      
-   // Fully Connected Layer ---------------------------------------
-   // Type: ReLU
-   //size_in = size_out;
-   //size_out = 16;
-   //LayerList.push_back(make_shared<Layer>(size_in, size_out, make_unique<actReLU>(),
-  //    restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-  //    dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToRandom>(0.01, 0.0)),
-  //    make_shared<OPTO>()));
-   //l++;
-   //---------------------------------------------------------------    
-   // Fully Connected Layer 7 ---------------------------------------
-   // Type: SoftMAX
-   size_in = size_out;
-   size_out = 10;
-   LayerList.push_back(make_shared<Layer>(size_in, size_out,make_unique<actSoftMax>(), 
-                           restore ? dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) : 
-                                     dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
-      make_shared<OPTO>()));
-   l++;
-   //---------------------------------------------------------------      
-
-   // Loss Layer - Not part of network, must be called seperatly.
-   // Type: LossCrossEntropy
-   loss = make_shared<LossCrossEntropy>(size_out, 1);
-   //--------------------------------------------------------------
-
+   for (auto& d : L) { d->Update(eta); }
 }
-//---------------------------- End LeNet 5A ---------------------------------------
 
-
-void InitLPModel2(bool restore)
+void StashAll(dag_list& L)
 {
-   model_name = "LP2/LP2C1";
-   ConvoLayerList.clear();
-   LayerList.clear();
-   cout << "Initializing model: " << model_name << " , restore = " << restore << endl;
-
-   optoADAM::B1 = 0.9;
-   optoADAM::B2 = 0.999;
-   optoLowPass::Momentum = 0.8;
-
-   typedef optoADAM OPTO;
-
-   // Convolution Layer -----------------------------------------
-   // Type: FilterLayer2D
-   clSize size_in(INPUT_ROWS, INPUT_COLS);
-   clSize size_out(INPUT_ROWS, 4);
-   clSize size_kern(INPUT_ROWS, INPUT_COLS);
-   int kern_per_chn = 2;
-   int chn_in = 1;
-   int chn_out = kern_per_chn * chn_in;
-   int l = 1; // Layer counter
-   ConvoLayerList.push_back(make_shared<FilterLayer2D>(size_in, chn_in, size_out, size_kern, kern_per_chn,
-      //make_unique<actLeakyReLU>(0.04), 
-      make_unique<actReLU>(),
-      //make_unique<actLinear>(), 
-      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
-      make_shared<OPTO>(),
-      true)); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-
-   dynamic_pointer_cast<FilterLayer2D>( ConvoLayerList.back() )->SetBackpropCallBack( MCB );
-
-   l++;
-   //---------------------------------------------------------------
-   // Pooling Layer ----------------------------------------------
-   // Type: poolAvg2D
-   size_in = size_out;
-   size_out.Resize(INPUT_ROWS >> 1, 1);
-   chn_in = chn_out;
-
-   assert(!(size_in.rows % size_out.rows));
-   assert(!(size_in.cols % size_out.cols));
-   ConvoLayerList.push_back(make_shared<poolAvg2D>(size_in, chn_in, size_out));
-   //dynamic_pointer_cast<poolAvg2D>( ConvoLayerList.back() )->SetEvalPostActivationCallBack( MCB );
-   l++;
-   //---------------------------------------------------------------
-   // Flattening Layer --------------------------------------------
-   // Type: Flatten2D
-   size_in = size_out;
-   chn_in = chn_out;
-   int len_out = size_in.rows * size_in.cols * chn_in;
-   chn_out = 1;
-   ConvoLayerList.push_back(make_shared<Flatten2D>(size_in, chn_in));
-   dynamic_pointer_cast<Flatten2D>( ConvoLayerList.back() )->SetEvalPostActivationCallBack( ACB );
-   l++;
-   //---------------------------------------------------------------      
-   // 
-   //--------- setup the fully connected network -------------------------------------------------------------------------
-   // 
-   // Fully Connected Layer ---------------------------------------
-   // Type: ReLU
-   int len_in = len_out;
-   len_out = 16;
-   LayerList.push_back(make_shared<Layer>(len_in, len_out, 
-      //make_unique<actLeakyReLU>(0.01),
-      make_unique<actSigmoid>(),
-      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
-      make_shared<OPTO>()
-      ));
-   l++;
-   //---------------------------------------------------------------  
-   // Fully Connected Layer ---------------------------------------
-   // Type: ReLU
-   //len_in = len_out;
-   //len_out = 16;
-   //LayerList.push_back(make_shared<Layer>(len_in, len_out, make_unique<actLeakyReLU>(0.01),
-   //   restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-   //   dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
-   //   make_shared<OPTO>()
-   //   ));
-   //l++;
-   ////---------------------------------------------------------------  
-   // Fully Connected Layer ---------------------------------------
-   // Type: SoftMAX
-   len_in = len_out;
-   len_out = 10;
-   LayerList.push_back(make_shared<Layer>(len_in, len_out, make_unique<actSoftMax>(),
-      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
-      make_shared<OPTO>()
-      ));
-
-   dynamic_pointer_cast<Layer>(LayerList.back())->SetEvalPostActivationCallBack(MCB1);
-
-   l++;
-   //---------------------------------------------------------------      
-
-   // Loss Layer - Not part of network, must be called seperatly.
-   // Type: LossCrossEntropy
-   loss = make_shared<LossCrossEntropy>(len_out, 1);
-   //--------------------------------------------------------------
-
+   for (auto& d : L) { d->StashWeights(); }
 }
-//---------------------------- End InitLPModel2 ---------------------------------------
 
-void InitLPModel3(bool restore)
+void ApplyStashAll(dag_list& L)
 {
-   model_name = "LP3/LP3C1";
-   ConvoLayerList.clear();
-   LayerList.clear();
-   cout << "Initializing model: " << model_name << " , restore = " << restore << endl;
-
-   optoADAM::B1 = 0.9;
-   optoADAM::B2 = 0.999;
-   optoLowPass::Momentum = 0.8;
-
-   //typedef optoLowPass OPTO;
-   typedef optoADAM OPTO;
-
-   // Convolution Layer -----------------------------------------
-   // Type: FilterLayer2D
-   clSize size_in(INPUT_ROWS, INPUT_COLS);
-   clSize size_out(INPUT_ROWS, 4);
-   clSize size_kern(INPUT_ROWS, INPUT_COLS);
-   int kern_per_chn = 3;
-   int chn_in = 1;
-   int chn_out = kern_per_chn * chn_in;
-   int l = 1; // Layer counter
-   ConvoLayerList.push_back(make_shared<FilterLayer2D>(size_in, chn_in, size_out, size_kern, kern_per_chn,
-      //make_unique<actLeakyReLU>(0.04), 
-      make_unique<actReLU>(),
-      //make_unique<actLinear>(), 
-      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
-      make_shared<OPTO>(),
-      true)); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-
-   dynamic_pointer_cast<FilterLayer2D>(ConvoLayerList.back())->SetBackpropCallBack(MCB);
-
-   l++;
-   //---------------------------------------------------------------
-   // Pooling Layer ----------------------------------------------
-   // Type: poolAvg2D
-   size_in = size_out;
-   size_out.Resize(INPUT_ROWS >> 1, 1);
-   chn_in = chn_out;
-
-   assert(!(size_in.rows % size_out.rows));
-   assert(!(size_in.cols % size_out.cols));
-   ConvoLayerList.push_back(make_shared<poolAvg2D>(size_in, chn_in, size_out));
-   //dynamic_pointer_cast<poolAvg2D>( ConvoLayerList.back() )->SetEvalPostActivationCallBack( MCB );
-   l++;
-   //---------------------------------------------------------------
-   // Flattening Layer --------------------------------------------
-   // Type: Flatten2D
-   size_in = size_out;
-   chn_in = chn_out;
-   int len_out = size_in.rows * size_in.cols * chn_in;
-   chn_out = 1;
-   ConvoLayerList.push_back(make_shared<Flatten2D>(size_in, chn_in));
-   dynamic_pointer_cast<Flatten2D>(ConvoLayerList.back())->SetEvalPostActivationCallBack(ACB);
-   l++;
-   //---------------------------------------------------------------      
-   // 
-   //--------- setup the fully connected network -------------------------------------------------------------------------
-   // 
-   // Fully Connected Layer ---------------------------------------
-   // Type: ReLU
-   int len_in = len_out;
-   len_out = 32;
-   LayerList.push_back(make_shared<Layer>(len_in, len_out, make_unique<actLeakyReLU>(0.01),
-      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
-      make_shared<OPTO>()
-      ));
-   l++;
-   //---------------------------------------------------------------  
-   // Fully Connected Layer ---------------------------------------
-   // Type: ReLU
-   //len_in = len_out;
-   //len_out = 16;
-   //LayerList.push_back(make_shared<Layer>(len_in, len_out, make_unique<actLeakyReLU>(0.01),
-   //   restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-   //   dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
-   //   make_shared<optoADAM>()
-   //   ));
-   //l++;
-   ////---------------------------------------------------------------  
-   // Fully Connected Layer ---------------------------------------
-   // Type: SoftMAX
-   len_in = len_out;
-   len_out = 10;
-   LayerList.push_back(make_shared<Layer>(len_in, len_out, make_unique<actSoftMax>(),
-      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
-      make_shared<OPTO>()
-      ));
-   l++;
-   //---------------------------------------------------------------      
-
-   // Loss Layer - Not part of network, must be called seperatly.
-   // Type: LossCrossEntropy
-   loss = make_shared<LossCrossEntropy>(len_out, 1);
-   //--------------------------------------------------------------
-
+   for (auto& d : L) { d->ApplyStash(); }
 }
-//---------------------------- End InitLPModel3 ---------------------------------------
 
-void InitLPSpecModel(bool restore)
+// Returns the nth layer of type T in the list (FilterLayer2D, Layer, ...),
+// or null.  If pid is given it gets the DAG ID of that layer.
+template<class T>
+shared_ptr<T> FindLayer(dag_list& L, int nth = 0, int* pid = nullptr)
 {
-   model_name = "LPS/LP3C1";
-   ConvoLayerList.clear();
-   LayerList.clear();
-   cout << "Initializing model: " << model_name << " , restore = " << restore << endl;
-
-   // Convolution Layer -----------------------------------------
-   // Type: FilterLayer2D
-   clSize size_in(INPUT_ROWS, INPUT_COLS);
-   clSize size_out(INPUT_ROWS, 4);
-   clSize size_kern(INPUT_ROWS, INPUT_COLS);
-   int kern_per_chn = 4;
-   //int kern_per_chn = 1;
-   int chn_in = 1;
-   int chn_out = kern_per_chn * chn_in;
-   int l = 1; // Layer counter
-   ConvoLayerList.push_back(make_shared<FilterLayer2D>(size_in, chn_in, size_out, size_kern, kern_per_chn,
-      //make_unique<actLeakyReLU>(0.04), 
-      make_unique<actReLU>(),
-      //make_unique<actLinear>(), 
-      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
-      make_shared<optoADAM>(),
-      true)); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-   l++;
-   //---------------------------------------------------------------
-   // Pooling Layer ----------------------------------------------
-   // Type: poolMax2D
-   size_in = size_out;
-   size_out.Resize(INPUT_ROWS, 1);
-   chn_in = chn_out;
-
-   assert(!(size_in.rows % size_out.rows));
-   assert(!(size_in.cols % size_out.cols));
-   ConvoLayerList.push_back(make_shared<poolMax2D>(size_in, chn_in, size_out));
-   //ConvoLayerList.push_back(make_shared<poolAvg2D>(size_in, chn_in, size_out));
-   //dynamic_pointer_cast<poolMax2D>( ConvoLayerList.back() )->SetEvalPostActivationCallBack( MCB );
-   l++;
-   //---------------------------------------------------------------
-  
-   // Pooling Layer ----------------------------------------------
-   // Type: poolColSpec
-   size_in = size_out;
-   // This is enforced by poolColSpec.  It does not take a size_out parameter,
-   // this is just what you get.
-   size_out.Resize(INPUT_ROWS>>1, 1);
-   chn_in = chn_out;
-
-   assert(!(size_in.rows % size_out.rows));
-   assert(!(size_in.cols % size_out.cols));
-   ConvoLayerList.push_back(make_shared<poolColSpec>(size_in, chn_in));
-
-   dynamic_pointer_cast<poolColSpec>(ConvoLayerList.back())->SetBackpropCallBack(MCB);
-   dynamic_pointer_cast<poolColSpec>(ConvoLayerList.back())->SetJacobianCallBack(MCB2);
-
-   l++;
-
-   //---------------------------------------------------------------
-   // Flattening Layer --------------------------------------------
-   // Type: Flatten2D
-   size_in = size_out;
-   chn_in = chn_out;
-   int len_out = size_in.rows * size_in.cols * chn_in;
-   chn_out = 1;
-   ConvoLayerList.push_back(make_shared<Flatten2D>(size_in, chn_in));
-   dynamic_pointer_cast<Flatten2D>(ConvoLayerList.back())->SetBackpropCallBack(MCB1);
-
-   l++;
-   //---------------------------------------------------------------      
-   // 
-   //--------- setup the fully connected network -------------------------------------------------------------------------
-   // 
-   // Fully Connected Layer ---------------------------------------
-   // Type: ReLU
-   int len_in = len_out;
-   len_out = 32;
-   LayerList.push_back(make_shared<Layer>(len_in, len_out, make_unique<actLeakyReLU>(0.01),
-      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
-      make_shared<optoADAM>()
-      ));
-   l++;
-   //---------------------------------------------------------------   
-   // Fully Connected Layer ---------------------------------------
-   // Type: SoftMAX
-   len_in = len_out;
-   len_out = 10;
-   LayerList.push_back(make_shared<Layer>(len_in, len_out, make_unique<actSoftMax>(),
-      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
-      make_shared<optoADAM>()
-      ));
-   l++;
-   //---------------------------------------------------------------      
-
-   // Loss Layer - Not part of network, must be called seperatly.
-   // Type: LossCrossEntropy
-   loss = make_shared<LossCrossEntropy>(len_out, 1);
-   //--------------------------------------------------------------
-
-}
-//---------------------------- End InitLPSpecModel ---------------------------------------
-
-/*
-void InitTestSpec(bool restore)
-{
-   model_name = "LP3/TS";
-   ConvoLayerList.clear();
-   LayerList.clear();
-   cout << "Initializing model: " << model_name << " , restore = " << restore << endl;
-
-   // Top Layer -----------------------------------------
-   // Type: poolColSpec
-   clSize size_in(8, 1);
-   clSize size_out(4, 1);
-   clSize size_kern(INPUT_ROWS, INPUT_COLS);
-   int kern_per_chn = 1;
-   int chn_in = 1;
-   int chn_out = kern_per_chn * chn_in;
-   int l = 1; // Layer counter
-
-   assert(!(size_in.rows % size_out.rows));
-   assert(!(size_in.cols % size_out.cols));
-   ConvoLayerList.push_back(make_shared<poolColSpec>(size_in, chn_in));
-
-   dynamic_pointer_cast<poolColSpec>(ConvoLayerList.back())->SetJacobianCallBack(MCB);
-
-   l++;
-   //---------------------------------------------------------------
-   // Flattening Layer --------------------------------------------
-   // Type: Flatten2D
-   size_in = size_out;
-   chn_in = chn_out;
-   int len_out = size_in.rows * size_in.cols * chn_in;
-   chn_out = 1;
-   ConvoLayerList.push_back(make_shared<Flatten2D>(size_in, chn_in));
-   l++;
-   //---------------------------------------------------------------      
-   // 
-   //--------- setup the fully connected network -------------------------------------------------------------------------
-   //   
-   // Fully Connected Layer ---------------------------------------
-   // Type: SoftMAX
-   int len_in = len_out;
-   len_out = 10;
-   LayerList.push_back(make_shared<Layer>(len_in, len_out, make_unique<actSoftMax>(),
-      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
-      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1))));
-   l++;
-   //---------------------------------------------------------------      
-
-   // Loss Layer - Not part of network, must be called seperatly.
-   // Type: LossCrossEntropy
-   loss = make_shared<LossCrossEntropy>(len_out, 1);
-   //--------------------------------------------------------------
-
-}
-//---------------------------- End InitTestSpec ---------------------------------------
-*/
-
-typedef void (*InitModelFunction)(bool);
-
-//InitModelFunction InitModel = InitBigKernelModel;
-InitModelFunction InitModel = InitLeNet5AModel;
-
-void SaveModelWeights()
-{
-   int l = 1;
-   for (auto lli : ConvoLayerList) {
-      lli->Save(make_shared<OWeightsCSVFile>(path, model_name + "." + to_string(l) ));
-      lli->Save(make_shared<OMultiWeightsBMP>(path, model_name + "." + to_string(l) ));
-      lli->Save(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l++) ));
+   for (auto& d : L) {
+      shared_ptr<T> p;
+      if (auto c = dynamic_pointer_cast<DAGConvoLayer>(d)) { p = dynamic_pointer_cast<T>(c->GetLayer()); }
+      else if (auto f = dynamic_pointer_cast<DAGFlatten>(d)) { p = dynamic_pointer_cast<T>(f->GetLayer()); }
+      else if (auto l = dynamic_pointer_cast<DAGLayer>(d)) { p = dynamic_pointer_cast<T>(l->GetLayer()); }
+      if (p && nth-- == 0) {
+         if (pid) { *pid = d->GetID(); }
+         return p;
+      }
    }
-   for (const auto& lit : LayerList) {
-      lit->Save(make_shared<OWeightsCSVFile>(path, model_name + "." + to_string(l) ));
-      lit->Save(make_shared<OMultiWeightsBMP>(path, model_name + "." + to_string(l) ));
-      lit->Save(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l++) ));
-   }
+   return nullptr;
 }
 
-#define COMPUTE_LOSS {\
-   m[0] = data;\
-   for (auto lli : ConvoLayerList) {\
-               m = lli->Eval(m);\
-            }\
-   cv = m[0].col(0);\
-   for (auto lli : LayerList) {\
-      cv = lli->Eval(cv);\
-   }\
-   e = loss->Eval(cv, Y);\
+template<class T>
+void SaveLayer(iModelFactory& M, shared_ptr<T> pl, int id)
+{
+   string name = M.FileName() + "." + to_string(id);
+   pl->Save(make_shared<OWeightsCSVFile>(path, name));
+   pl->Save(make_shared<OMultiWeightsBMP>(path, name));
+   pl->Save(make_shared<IOWeightsBinaryFile>(path, name));
+}
+
+void SaveModelWeights(iModelFactory& M, dag_list& L)
+{
+   for (auto& d : L) {
+      string name = M.FileName() + "." + to_string(d->GetID());
+      d->Save(make_shared<OWeightsCSVFile>(path, name));
+      d->Save(make_shared<OMultiWeightsBMP>(path, name));
+      d->Save(make_shared<IOWeightsBinaryFile>(path, name));
+   }
 }
 
 void MakeBiasErrorFunction( string outroot, string dataroot )
@@ -1539,57 +788,33 @@ void MakeBiasErrorFunction( string outroot, string dataroot )
    MNISTReader reader(  dataroot + "/train/train-images-idx3-ubyte",
                         dataroot + "/train/train-labels-idx1-ubyte");
 
-   InitModel(false);
+   iModelFactory& M = GetModel();
+   dag_list L = M.Build(false, path);
+   InputPreparer prep(M.Config());
 
-   vector_of_matrix m(1);
    Matrix data;
-
-   double e;
 
    MNISTReader::MNIST_list dl = reader.read_batch(10);
 
-   ColVector cv;
    int n = 0;
    const int kn = 0;
 
-   data.resize(28, 28);
    ColVector Y;
    Y = dl[n].y;
-   TrasformMNISTtoMatrix(data, dl[n].x);
-   ScaleToOne(data.data(), (int)(data.rows() * data.cols()));
+   prep.Prepare(dl[n].x, data);
 
    // NOTE: This is a blind downcast to FilterLayer2D.  We only do this in testing.
    //       The result of the downcast could be tested for null.
-   auto ipcl = dynamic_pointer_cast<FilterLayer2D>(ConvoLayerList[0]);
+   auto ipcl = FindLayer<FilterLayer2D>(L);
+   runtime_assert(ipcl);
 
-   double f1;
-   int pos = 0;
    for (int i = 0; i < 1000; ++i) {
       ipcl->B[kn] = w0[i];
-      COMPUTE_LOSS
-      f(i) = e;
+      Forward(M, L, data, Y);
+      f(i) = M.Loss();
 
       // REVIEW: Optomizer was put into Layer, this might change how this test works.
-      //ipcl->Count = 0;
-      vector_of_matrix vm_backprop(1);  // kpc kernels * 1 channel
-      RowVector g = loss->LossGradient();
-      for (int i = (int)LayerList.size() - 1; i >= 0; --i) {
-         if (i==0) {
-            vm_backprop[0] = LayerList[i]->BackProp(g);
-         }
-         else {
-            g = LayerList[i]->BackProp(g);
-         }
-      }
-
-      for (int i = (int)ConvoLayerList.size() - 1; i >= 0; --i) {
-         if (i==0) {
-            ConvoLayerList[i]->BackProp(vm_backprop,false);
-         }
-         else {
-            vm_backprop = ConvoLayerList[i]->BackProp(vm_backprop);
-         }
-      }   
+      Backward(L);
       df(i) = ipcl->dB[kn];
    }
 
@@ -1604,41 +829,29 @@ void MakeBiasErrorFunction( string outroot, string dataroot )
 // REVIEW: Optomizer breaks this test.  Need to figure out how to fix it.
 void TestGradComp(string dataroot)
 {
-   //MNISTReader reader(  dataroot + "/train/train-images-idx3-ubyte",
-   //                     dataroot + "/train/train-labels-idx1-ubyte");
+   iModelFactory& M = GetModel();
+   dag_list L = M.Build(false, path);
+   const ModelConfig cfg = M.Config();
 
-   InitModel(false);
-
-   int n = 1;
-   vector_of_matrix m(1);
    Matrix data;
-   double e;
-   //MNISTReader::MNIST_list dl = reader.read_batch(10);
    ColVector Y(10);
    Y.setZero();
    Y[5] = 1.0;
-   data.resize(INPUT_ROWS,INPUT_COLS);
-   //TrasformMNISTtoMatrix(data, dl[n].x);
-   //ScaleToOne(data.data(), (int)(data.rows() * data.cols()));
+   data.resize(cfg.rows, cfg.cols);
    data.setRandom();
 
    // NOTE: This is a blind downcast to FilterLayer2D.  Normally is will resolve to a FilterLayer2D object because
    //       we are working with the top layer.  The assert will make sure the downcast is valid.
-   shared_ptr<FilterLayer2D> ipcl = dynamic_pointer_cast<FilterLayer2D>(ConvoLayerList[0]);
-   assert(ipcl);
+   shared_ptr<FilterLayer2D> ipcl = FindLayer<FilterLayer2D>(L);
+   runtime_assert(ipcl);
    int kpc = (int)ipcl->W.size();
    int ksr = ipcl->KernelSize.rows;
    int ksc = ipcl->KernelSize.cols;
-
-   //for (int kn = 0; kn < kpc; kn++) {
-   //   cout << ipcl->W[kn] << endl << endl;
-   //}
 
    Matrix dif(ksr, ksc);
 
    for (int kn = 0; kn < kpc; kn++) {
       dif.setZero();
-      ColVector cv;
       for (int r = 0; r < ksr; r++) {
          cout << ".";
          for (int c = 0; c < ksc; c++) {
@@ -1648,34 +861,16 @@ void TestGradComp(string dataroot)
             double w1 = ipcl->W[kn](r, c);
             //----- Eval ------
             ipcl->W[kn](r, c) = w1 - eta;
-            COMPUTE_LOSS
-               f1 = e;
+            Forward(M, L, data, Y);
+            f1 = M.Loss();
 
             ipcl->W[kn](r, c) = w1 + eta;
-            COMPUTE_LOSS
-               f2 = e;
+            Forward(M, L, data, Y);
+            f2 = M.Loss();
 
             ipcl->W[kn](r, c) = w1;
-            COMPUTE_LOSS
-            vector_of_matrix vm_backprop(1);
-            RowVector g = loss->LossGradient();
-            for (int i = (int)LayerList.size() - 1; i >= 0; --i) {
-               if (i == 0) {
-                  vm_backprop[0] = LayerList[i]->BackProp(g);
-               }
-               else {
-                  g = LayerList[i]->BackProp(g);
-               }
-            }
-
-            for (int i = (int)ConvoLayerList.size() - 1; i >= 0; --i) {
-               if (i == 0) {
-                  vm_backprop = ConvoLayerList[i]->BackProp(vm_backprop, false);
-               }
-               else {
-                  vm_backprop = ConvoLayerList[i]->BackProp(vm_backprop);
-               }
-            }
+            Forward(M, L, data, Y);
+            Backward(L);
 
             // double grad1 = pOptomizer-> ??  kn](r, c);
             //-------------------------
@@ -1704,35 +899,16 @@ void TestGradComp(string dataroot)
          double b = ipcl->B[kn];
          //----- Eval ------
          ipcl->B[kn] = b - eta;
-         COMPUTE_LOSS
-            f1 = e;
+         Forward(M, L, data, Y);
+         f1 = M.Loss();
 
          ipcl->B[kn] = b + eta;
-         COMPUTE_LOSS
-            f2 = e;
+         Forward(M, L, data, Y);
+         f2 = M.Loss();
 
          ipcl->B[kn] = b;
-         COMPUTE_LOSS
-         vector_of_matrix vm_backprop(1);
-         RowVector g = loss->LossGradient();
-
-         for (int i = (int)LayerList.size() - 1; i >= 0; --i) {
-            if (i == 0) {
-               vm_backprop[0] = LayerList[i]->BackProp(g);
-            }
-            else {
-               g = LayerList[i]->BackProp(g);
-            }
-         }
-
-         for (int i = (int)ConvoLayerList.size() - 1; i >= 0; --i) {
-            if (i == 0) {
-               ConvoLayerList[i]->BackProp(vm_backprop, false);
-            }
-            else {
-               vm_backprop = ConvoLayerList[i]->BackProp(vm_backprop);
-            }
-         }
+         Forward(M, L, data, Y);
+         Backward(L);
 
          double grad1 = ipcl->dB[kn];
          //-------------------------
@@ -1748,18 +924,9 @@ void TestGradComp(string dataroot)
    cin >> c;
 }
 
-void FilterTop(double sig)
+// Gaussian kernel used by FilterTop and FilterFC.
+Matrix MakeGaussianKernel(int ksr, int ksc, double sig)
 {
-   InitModel(true);
-
-   // NOTE: This is a blind downcast to FilterLayer2D.  Normally is will resolve to a FilterLayer2D object because
-   //       we are working with the top layer.  The assert will make sure the downcast is valid.
-   shared_ptr<FilterLayer2D> ipcl = dynamic_pointer_cast<FilterLayer2D>(ConvoLayerList[0]);
-   assert(ipcl);
-   int kpc = (int)ipcl->W.size();
-   int ksr = ipcl->KernelSize.rows;
-   int ksc = ipcl->KernelSize.cols;
-
    double r_c = ((double)ksr) / 2.0;
    double c_c = ((double)ksr) / 2.0;
 
@@ -1775,6 +942,23 @@ void FilterTop(double sig)
          h(r, c) = norm * std::exp(-e);
       }
    }
+   return h;
+}
+
+void FilterTop(double sig)
+{
+   iModelFactory& M = GetModel();
+   dag_list L = M.Build(true, path);
+
+   // The first FilterLayer2D (the top layer).
+   int cid = 0;
+   shared_ptr<FilterLayer2D> ipcl = FindLayer<FilterLayer2D>(L, 0, &cid);
+   runtime_assert(ipcl);
+   int kpc = (int)ipcl->W.size();
+   int ksr = ipcl->KernelSize.rows;
+   int ksc = ipcl->KernelSize.cols;
+
+   Matrix h = MakeGaussianKernel(ksr, ksc, sig);
 
    for (int kn = 0; kn < kpc; kn++) {
       Matrix fw(ksr, ksc);
@@ -1782,24 +966,22 @@ void FilterTop(double sig)
       ipcl->W[kn] = fw;
     }
 
-   int l = 1;
-   ipcl->Save(make_shared<OWeightsCSVFile>(path, model_name + "." + to_string(l) ));
-   ipcl->Save(make_shared<OMultiWeightsBMP>(path, model_name + "." + to_string(l) ));
-   ipcl->Save(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l) ));
+   SaveLayer(M, ipcl, cid);
 
-   int l0rows = LayerList[0]->W.rows();
-   int l0cols = LayerList[0]->W.cols();
+   // The first fully connected layer.
+   int lid = 0;
+   shared_ptr<Layer> pl0 = FindLayer<Layer>(L, 0, &lid);
+   runtime_assert(pl0);
+   int l0rows = pl0->W.rows();
+   int l0cols = pl0->W.cols();
 
    Matrix l0(l0rows, l0cols-1);
    Matrix fl0(l0rows, l0cols-1);
-   l0 = LayerList[0]->W.block(0, 0, l0rows, l0cols - 1);
+   l0 = pl0->W.block(0, 0, l0rows, l0cols - 1);
    LinearCorrelate3(l0, h, fl0);
-   LayerList[0]->W.block(0, 0, l0rows, l0cols - 1) = fl0;
+   pl0->W.block(0, 0, l0rows, l0cols - 1) = fl0;
 
-   l = 4;
-   LayerList[0]->Save(make_shared<OWeightsCSVFile>(path, model_name + "." + to_string(l) ));
-   LayerList[0]->Save(make_shared<OMultiWeightsBMP>(path, model_name + "." + to_string(l) ));
-   LayerList[0]->Save(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l) ));
+   SaveLayer(M, pl0, lid);
 
    cout << "enter a key and press Enter" << endl;
    char c;
@@ -1812,31 +994,17 @@ void FilterTop(double sig)
 // so need to do a bit of work to seperate.
 void FilterFC(double sig)
 {
-   InitModel(true);
+   iModelFactory& M = GetModel();
+   dag_list L = M.Build(true, path);
 
-   // NOTE: This is a blind downcast to FilterLayer2D.  Normally is will resolve to a FilterLayer2D object because
-   //       we are working with the top layer.  The assert will make sure the downcast is valid.
-   shared_ptr<FilterLayer2D> ipcl = dynamic_pointer_cast<FilterLayer2D>(ConvoLayerList[0]);
-   assert(ipcl);
+   int cid = 0;
+   shared_ptr<FilterLayer2D> ipcl = FindLayer<FilterLayer2D>(L, 0, &cid);
+   runtime_assert(ipcl);
    int kpc = (int)ipcl->W.size();
    int ksr = ipcl->KernelSize.rows;
    int ksc = ipcl->KernelSize.cols;
 
-   double r_c = ((double)ksr) / 2.0;
-   double c_c = ((double)ksr) / 2.0;
-
-   double norm = 1.0 / (2.0 * M_PI * sig);
-
-   Matrix h(ksr, ksc);
-   for (int r = 0; r < ksr; r++) {
-      for (int c = 0; c < ksc; c++) {
-         double rr = r - r_c;
-         double cc = c - c_c;
-         //double e = std::pow(rr * rr + cc * cc, 2.0) / (2.0 * sig);
-         double e = (rr * rr + cc * cc) / (2.0 * sig);
-         h(r, c) = norm * std::exp(-e);
-      }
-   }
+   Matrix h = MakeGaussianKernel(ksr, ksc, sig);
 
    for (int kn = 0; kn < kpc; kn++) {
       Matrix fw(ksr, ksc);
@@ -1844,21 +1012,22 @@ void FilterFC(double sig)
       ipcl->W[kn] = fw;
     }
 
-   int l = 1;
-   ipcl->Save(make_shared<OWeightsCSVFile>(path, model_name + "." + to_string(l) ));
-   ipcl->Save(make_shared<OMultiWeightsBMP>(path, model_name + "." + to_string(l) ));
-   ipcl->Save(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l) ));
+   SaveLayer(M, ipcl, cid);
 
    cout << "enter a key and press Enter" << endl;
    char c;
    cin >> c;
 }
 
+// Grows the LP1C model (4 kernels) into LP1C1 (5 kernels) by copying weights.
 void NetGrowthExp()
 {
-   clSize size_in(INPUT_ROWS, INPUT_COLS);
-   clSize size_out(INPUT_ROWS, 4);
-   clSize size_kern(INPUT_ROWS, INPUT_COLS);
+   // Log-polar input size used by the LP models.
+   const int lp_rows = 32;
+   const int lp_cols = 32;
+   clSize size_in(lp_rows, lp_cols);
+   clSize size_out(lp_rows, 4);
+   clSize size_kern(lp_rows, lp_cols);
 
    // NOTE: !!! this is the thing that changes. !!!!!
    int kern_per_chn = 4;
@@ -1872,7 +1041,7 @@ void NetGrowthExp()
       dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, local_model_name + "." + to_string(1))), make_shared<optoAverage>(),
       true);
 
-   int len_in = (INPUT_ROWS>>1) * kern_per_chn;
+   int len_in = (lp_rows>>1) * kern_per_chn;
    int src_len_in = len_in;
    int len_out = 32;
    Layer lsrc(len_in, len_out, make_unique<actLeakyReLU>(0.01), 
@@ -1890,7 +1059,7 @@ void NetGrowthExp()
       dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, local_model_name + "." + to_string(1))), make_shared<optoAverage>(),
       true);
 
-   len_in = (INPUT_ROWS>>1) * kern_per_chn;
+   len_in = (lp_rows>>1) * kern_per_chn;
    len_out = 32;
    Layer ltar(len_in, len_out, make_unique<actLeakyReLU>(0.01), 
                            dynamic_pointer_cast<iGetWeights>( make_shared<IOWeightsBinaryFile>(path, local_model_name + "." + to_string(4)) ) );
@@ -1901,7 +1070,7 @@ void NetGrowthExp()
    tar.W[3] = src.W[3];
 
    ltar.W.block(0, 0, len_out, src_len_in) = lsrc.W.block(0, 0, len_out, src_len_in);
-   int half_col = INPUT_ROWS >> 2;
+   int half_col = lp_rows >> 2;
    ltar.W.block(0, src_len_in,len_out,half_col) = -ltar.W.block(0, src_len_in+half_col,len_out,half_col);
 
    // This copies the bias vector from the source to the target.
@@ -1918,50 +1087,40 @@ void NetGrowthExp()
 
 }
 
+// Saves a model with random weights, reads it back, and compares the weights
+// of every FilterLayer2D and Layer.
 void TestSave()
 {
+   iModelFactory& M = GetModel();
    // Initialize the model to random values.
-   InitModel(false);
-   convo_layer_list clist1 = ConvoLayerList;
-   layer_list list1 = LayerList;
+   dag_list list1 = M.Build(false, path);
 
    //----------- save ----------------------------------------
-   SaveModelWeights();
+   SaveModelWeights(M, list1);
    //---------------------------------------------------------
 
-   InitModel(true);
+   dag_list list2 = M.Build(true, path);
 
-   // The test is designed for a specific network.
-   // Currently designed for LeNet-5
-
-   int clay[] = { 0, 2 };
-
-   for (int i = 0; i < 2; i++) {
-      cout << "Convo Layer: " << clay[i] << endl;
-
-      auto ipc0 = dynamic_pointer_cast<FilterLayer2D>(ConvoLayerList[clay[i]]);
-      auto ipc1 = dynamic_pointer_cast<FilterLayer2D>(clist1[clay[i]]);
-
-      int kpc = ipc1->FilterChannels;
-      int chn = ipc1->Channels;
-      int ks = ipc1->KernelSize.rows; // Assume square
-      int kn = chn * kpc;
-
-      Matrix kdif(ks, ks);
-      for (int i = 0; i < kn; i++) {
-         kdif = ipc0->W[i] - ipc1->W[i]; kdif.cwiseAbs();
-         cout << "W[" << i << "] diff: " << kdif.maxCoeff() << endl;
+   for (int i = 0; ; i++) {
+      int id = 0;
+      auto ipc0 = FindLayer<FilterLayer2D>(list2, i, &id);
+      auto ipc1 = FindLayer<FilterLayer2D>(list1, i);
+      if (!ipc0 || !ipc1) { break; }
+      cout << "Convo Layer: " << id << endl;
+      for (int k = 0; k < (int)ipc1->W.size(); k++) {
+         Matrix kdif = (ipc0->W[k] - ipc1->W[k]).cwiseAbs();
+         cout << "W[" << k << "] diff: " << kdif.maxCoeff() << endl;
       }
    }
-   for (int i = 0; i < 2; i++) {
-      cout << "Layer: " << i+1 << endl;
-      int osz = LayerList[i]->OutputSize;
-      int isz = LayerList[i]->InputSize;
-      Matrix l1dif(osz, isz+1);
-      l1dif = LayerList[i]->W - list1[i]->W;  l1dif.cwiseAbs();
+   for (int i = 0; ; i++) {
+      int id = 0;
+      auto pl0 = FindLayer<Layer>(list2, i, &id);
+      auto pl1 = FindLayer<Layer>(list1, i);
+      if (!pl0 || !pl1) { break; }
+      cout << "Layer: " << id << endl;
+      Matrix l1dif = (pl0->W - pl1->W).cwiseAbs();
       cout << "W diff: " << l1dif.maxCoeff() << endl;
    }
-
 }
 
 void CreateCylinder(Matrix& m, double ro2, double co2, double radius)
@@ -2067,7 +1226,7 @@ void MakeCorrelations(string dataroot, int label)
    MNISTReader::MNIST_list dl = reader.read_batch(1000);
 
    Matrix origional(28, 28);
-   Matrix m(INPUT_ROWS, INPUT_COLS);
+   Matrix m(32, 32);  // Log-polar size used by the LP models.
    LogPolarSupportMatrixCenter lpsmc;
    LogPolarSupportMatrix lpsm = PrecomputeLogPolarSupportMatrix(origional.rows(), origional.cols(), m.rows(), m.cols(), &lpsmc );
    MNISTReader::MNIST_list::iterator idl = dl.begin();
@@ -2080,9 +1239,7 @@ void MakeCorrelations(string dataroot, int label)
          if (GetLabel(mp.y) == label) {
             TrasformMNISTtoMatrix(origional, mp.x);
             ScaleToOne(origional.data(), (int)(origional.rows() * origional.cols()));
-#ifdef LOGPOLAR
             ConvertToLogPolar(origional, m, lpsm);
-#endif
             idl++;
             break;
          }
@@ -2288,31 +1445,43 @@ private:
    }
 };
 
+// Training settings that are not part of a model.
+struct TrainConfig {
+   int reader_batch = 1000;  // Samples read from MNIST at a time.  Should divide into 60K.
+   int batch = 100;          // Random samples drawn per block.  Should divide evenly into reader_batch.
+   int batch_loop = 11;      // Blocks per reader_batch.
+   // true: update the weights after every sample (was the SGD define).
+   // false: update once per block of batch samples.
+   bool per_sample_update = true;
+};
+
+// Runs every sample of the reader through the network and counts the
+// correct and incorrect answers in stat_class.
+void Evaluate(iModelFactory& M, dag_list& L, InputPreparer& prep, MNISTReader& reader, ClassifierStats& stat_class)
+{
+   Matrix in;
+   while (reader.read_next()) {
+      ColVector X = reader.data();
+      ColVector Y = reader.label();
+      prep.Prepare(X, in);
+      ColVector cv = Forward(M, L, in, Y);
+      stat_class.Eval(cv, Y);
+   }
+}
+
 void Train(int nloop, string dataroot, double eta, int load)
 {
+   TrainConfig tc;
+   iModelFactory& M = GetModel();
+
    cout << dataroot << endl;
-#ifdef RETRY
-   cout << "NOTE: There is auto-repeate code running!  retry = " << RETRY << endl;
-#endif
-
-#ifdef LOGPOLAR
-   cout << "Running Log-Polar samples." << endl;
-#endif
-#ifdef SGD
-   cout << "Stocastic decent is on." << endl;
-#else
-   cout << "Batch grad descent is in use." << endl;
-#endif
-#ifdef FFT
-   cout << "Using FFT convolution." << endl;
-   #ifdef CYCLIC
-      cout << "Using Cyclic convolution in the row direction." << endl;
-   #endif
-#else
-   cout << "Using linear convolution." << endl;
-#endif // FFT
-
-
+   PrintModelInfo(M);
+   if (tc.per_sample_update) {
+      cout << "Weights are updated after every sample." << endl;
+   }
+   else {
+      cout << "Weights are updated once per batch of " << tc.batch << " samples." << endl;
+   }
 
    {
       char s;
@@ -2323,56 +1492,24 @@ void Train(int nloop, string dataroot, double eta, int load)
    MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
                       dataroot + "/train/train-labels-idx1-ubyte");
 
-   InitModel(load > 0 ? true : false);
+   dag_list L = M.Build(load > 0, path);
+   InputPreparer prep(M.Config());
 
-   for ( auto cli : ConvoLayerList ) {
-      auto ist = dynamic_pointer_cast<iStash>(cli);
-      if (ist) { ist->StashWeights(); }
-   }
+   StashAll(L);
 
-   for (auto lli : LayerList) {
-      auto ist = dynamic_pointer_cast<iStash>(lli);
-      if (ist) { ist->StashWeights(); }
-   }
-
-   ErrorOutput err_out(path, model_name);
+   ErrorOutput err_out(path, M.FileName());
    ClassifierStats stat_class;
-
-   const int reader_batch = 1000;  // Should divide into 60K
-   const int batch = 100; // Should divide evenly into reader_batch
-   const int batch_loop = 11;
 
    std::random_device rd;     // only used once to initialise (seed) engine
    std::mt19937 rng(rd());    // random-number engine used (Mersenne-Twister in this case)
-   std::uniform_int_distribution<int> uni(0,reader_batch-1); // guaranteed unbiased
+   std::uniform_int_distribution<int> uni(0, tc.reader_batch - 1); // guaranteed unbiased
 
-   //for (int i = 1; i <= 5; i++) {
-   //   ColVector d, l;
-   //   Matrix m(28, 28);
-   //   reader.read_next();
-   //   d = reader.data();
-   //   l = reader.label();
-   //   TrasformMNISTtoMatrix(m, d);
-   //   ScaleToOne(m.data(), (int)(m.rows() * m.cols()));
-   //   //CreateCylinder(m, 14, 14, 5);
-   //   Matrix temp(28, 28);
-   //   ConvertToLogPolar(m, temp);
-   //   string file = path + "/lp" + "_" + to_string(GetLabel(l)) + ".bmp";
-   //   //string file = path + "/lp" + "_cylinder.bmp";
-   //   MakeMatrixImage(file, temp);
-   //   file = path + "/cart" + "_" + to_string(GetLabel(l)) + ".bmp";
-   //   MakeMatrixImage(file, m
-   //   );
-   //}
-   //exit(0);
-   
-   LogPolarSupportMatrix lpsm = PrecomputeLogPolarSupportMatrix(28, 28, INPUT_ROWS, INPUT_COLS);
-
+   Matrix in;
    double e = 0;
    int avg_n;
    for (int loop = 0; loop < nloop; loop++) {
-      MNISTReader::MNIST_list dl = reader.read_batch(reader_batch);
-      for (int bl = 0; bl < batch_loop; bl++) {
+      MNISTReader::MNIST_list dl = reader.read_batch(tc.reader_batch);
+      for (int bl = 0; bl < tc.batch_loop; bl++) {
          //--------------------------------------------------------
          // Stash once per batch.  This is to try
          // to be many ittereations away from where
@@ -2384,145 +1521,47 @@ void Train(int nloop, string dataroot, double eta, int load)
          //         One good thing is that the value of eta is adjusted outside of
          //         this loop.
          //
-         for (auto cli : ConvoLayerList) {
-            auto ist = dynamic_pointer_cast<iStash>(cli);
-            if (ist) { ist->StashWeights(); }
-         }
-
-         for (auto lli : LayerList) {
-            auto ist = dynamic_pointer_cast<iStash>(lli);
-            if (ist) { ist->StashWeights(); }
-         }
+         StashAll(L);
          //----------------------------------------------------------
          e = 0;
          avg_n = 1;
-         int retry = 0;
-         int n = 0;
-         int b = 0;
-         while (b < batch) {
-            if (retry == 0) {
-               n = uni(rng); // Select a random entry out of the batch.
-               b++;
-            }
-            vector_of_matrix m(1);
-            Matrix temp(28, 28);
+         for (int b = 0; b < tc.batch; b++) {
+            int n = uni(rng); // Select a random entry out of the batch.
             myAveFlattenCallBack::label = GetLabel(dl[n].y);
 
-            m[0].resize(INPUT_ROWS, INPUT_COLS);
+            prep.Prepare(dl[n].x, in);
+            ColVector cv = Forward(M, L, in, dl[n].y);
+            stat_class.Eval(cv, dl[n].y);
 
-            TrasformMNISTtoMatrix(temp, dl[n].x);
-            ScaleToOne(temp.data(), (int)(temp.rows() * temp.cols()));
-
-
-
-            #ifdef LOGPOLAR
-            for (MatrixManipulator mm(temp, INPUT_ROWS, INPUT_COLS); !mm.isDone(); mm.next())
-            {
-               m[0] = mm.get();
-            #else
-               m[0] = temp;
-            #endif
-
-               for (int i = 0; i < ConvoLayerList.size(); i++) {
-                  m = ConvoLayerList[i]->Eval(m);
+            double le = M.Loss();
+            if (isnan(le)) {
+               ApplyStashAll(L);
+               eta /= 10.0;
+               if (eta <= numeric_limits<double>::epsilon()) {
+                  cout << "eta limit reached.  Jumping out of training loop." << endl;
+                  goto TESTJMP;
                }
-
-               ColVector cv;
-               cv = LayerList[0]->Eval(m[0].col(0));
-               for (int i = 1; i < LayerList.size(); i++) {
-                  cv = LayerList[i]->Eval(cv);
-               }
-
-               if (retry == 0) {
-                  if (stat_class.Eval(cv, dl[n].y) == false) {
-#ifdef RETRY
-                     //if (     loop > 200) { retry = 4; }
-                     //else if (loop > 100) { retry = 2; }
-                     //else if (loop > 50) {  retry = 1; }
-                     //cout << "retry" << endl;
-                     retry = RETRY;
-#endif
-                  }
-                  //else {
-                  //   continue;
-                  //}
-               }
-               else {
-                  retry--;
-               }
-
-               double le = loss->Eval(cv, dl[n].y);
-               if (isnan(le)) {
-                  for (auto cli : ConvoLayerList) {
-                     auto ist = dynamic_pointer_cast<iStash>(cli);
-                     if (ist) { ist->ApplyStash(); }
-                  }
-
-                  for (auto lli : LayerList) {
-                     auto ist = dynamic_pointer_cast<iStash>(lli);
-                     if (ist) { ist->ApplyStash(); }
-                  }
-
-                  eta /= 10.0;
-                  if (eta <= numeric_limits<double>::epsilon()) {
-                     cout << "eta limit reached.  Jumping out of training loop." << endl;
-                     goto TESTJMP;
-                  }
-                  cout << "eta reset: " << eta << endl;
-                  continue;
-               }
-               // NOTE: The reset will just pick up in the middile  of the batch.
-               //err_out.Write(le);
-
-               //if (le > e) { e = le; }
-               double a = 1.0 / (double)(avg_n);
-               avg_n++;
-               double d = 1.0 - a;
-               e = a * le + d * e;
-
-               vector_of_matrix vm_backprop(1);
-               RowVector g = loss->LossGradient();
-               for (int i = (int)LayerList.size() - 1; i >= 0; --i) {
-                  if (i == 0) {
-                     vm_backprop[0] = LayerList[i]->BackProp(g);
-                  }
-                  else {
-                     g = LayerList[i]->BackProp(g);
-                  }
-               }
-
-               for (int i = (int)ConvoLayerList.size() - 1; i >= 0; --i) {
-                  if (i == 0) {
-                     ConvoLayerList[i]->BackProp(vm_backprop, false);
-                  }
-                  else {
-                     vm_backprop = ConvoLayerList[i]->BackProp(vm_backprop);
-                  }
-               }
-            #ifdef LOGPOLAR
+               cout << "eta reset: " << eta << endl;
+               continue;
             }
-            #endif
-#ifdef SGD
-            // This is stoastic descent.  It is inside the batch loop.
-            for (auto lli : ConvoLayerList) {
-               lli->Update(eta);
+            // NOTE: The reset will just pick up in the middile  of the batch.
+
+            double a = 1.0 / (double)(avg_n);
+            avg_n++;
+            double d = 1.0 - a;
+            e = a * le + d * e;
+
+            Backward(L);
+
+            if (tc.per_sample_update) {
+               UpdateAll(L, eta);
             }
-            for (auto lit : LayerList) {
-               lit->Update(eta);
-            }
-#endif
          }
 
-// if not defined
-#ifndef SGD
-         //eta = (1.0 / (1.0 + 0.001 * loop)) * eta;
-         for (auto lli : ConvoLayerList) {
-            lli->Update(eta);
+         if (!tc.per_sample_update) {
+            UpdateAll(L, eta);
          }
-         for (auto lit : LayerList) {
-            lit->Update(eta);
-         }
-#endif
+
          err_out.Write(stat_class.Correct);
          cout << "count: " << loop << "\terror:" << left << setw(9) << std::setprecision(4) << e << "\tcorrect: " << stat_class.Correct << "\tincorrect: " << stat_class.Incorrect << endl;
          stat_class.Reset();
@@ -2532,49 +1571,6 @@ void Train(int nloop, string dataroot, double eta, int load)
             goto TESTJMP;
          }
       }
-      /*if (!(loop % 1000)) {
-         MNISTReader reader1(dataroot + "/test/t10k-images-idx3-ubyte",
-            dataroot + "/test/t10k-labels-idx1-ubyte");
-
-         stat_class.Reset();
-
-         ColVector X;
-         ColVector Y;
-
-         double avg_e = 0.0;
-         int count = 0;
-
-         while (reader1.read_next()) {
-            X = reader1.data();
-            Y = reader1.label();
-            vector_of_matrix m(1);
-            m[0].resize(28, 28);
-            TrasformMNISTtoMatrix(m[0], X);
-            ScaleToOne(m[0].data(), (int)(m[0].rows() * m[0].cols()));
-
-            //Matrix temp(28, 28);
-            //ConvertToLogPolar(m[0], temp);
-            //m[0] = temp;
-
-            for (auto lli : ConvoLayerList) {
-               m = lli->Eval(m);
-            }
-
-            ColVector cv;
-            cv = LayerList[0]->Eval(m[0].col(0));
-            for (int i = 1; i < LayerList.size(); i++) {
-               cv = LayerList[i]->Eval(cv);
-            }
-
-            stat_class.Eval(cv, Y);
-
-         }
-
-         std::cout << " correct/incorrect " << stat_class.Correct << " , " << stat_class.Incorrect << endl;
-
-         SaveModelWeights();
-         stat_class.Reset();
-      }*/
       // This is %10 down per epoc.
       //const double dec_per_loop = 1.0 - (0.1 / 60.0);
       //eta *= dec_per_loop;
@@ -2588,42 +1584,11 @@ void Train(int nloop, string dataroot, double eta, int load)
 
    TESTJMP:
 
-   MNISTReader reader1( dataroot + "/test/t10k-images-idx3-ubyte",
-                        dataroot + "/test/t10k-labels-idx1-ubyte");
-
-   stat_class.Reset();
-
-   ColVector X;
-   ColVector Y;
-
-   double avg_e = 0.0;
-   int count = 0;
-
-   while (reader1.read_next()) {
-      X = reader1.data();
-      Y = reader1.label();
-      vector_of_matrix m(1);
-      Matrix temp(28, 28);
-      m[0].resize(INPUT_ROWS, INPUT_COLS);
-      TrasformMNISTtoMatrix(temp, X);
-      ScaleToOne(temp.data(), (int)(temp.rows() * temp.cols()));
-#ifdef LOGPOLAR
-            ConvertToLogPolar(temp, m[0], lpsm);
-#else
-            m[0] = temp;
-#endif
-      for (auto lli : ConvoLayerList) {
-         m = lli->Eval(m);
-      }
-
-      ColVector cv;
-      cv = LayerList[0]->Eval(m[0].col(0));
-      for (int i = 1; i < LayerList.size(); i++) {
-         cv = LayerList[i]->Eval(cv);
-      }
-      
-      stat_class.Eval(cv, Y);
-      
+   {
+      MNISTReader reader1(dataroot + "/test/t10k-images-idx3-ubyte",
+                          dataroot + "/test/t10k-labels-idx1-ubyte");
+      stat_class.Reset();
+      Evaluate(M, L, prep, reader1, stat_class);
    }
 
    std::cout << " correct/incorrect " << stat_class.Correct << " , " << stat_class.Incorrect << endl;
@@ -2631,15 +1596,16 @@ void Train(int nloop, string dataroot, double eta, int load)
    char c;
    std::cin >> c;
    if (c == 'y') {
-      SaveModelWeights();
+      SaveModelWeights(M, L);
    }
 }
 
-
+// Collects the training samples the model gets wrong into ml.
 void OutputIncorrects(string dataroot, MNISTReader::MNIST_list& ml)
 {
-   //Model should already be initialized.
-   //InitModel(true);
+   iModelFactory& M = GetModel();
+   dag_list L = M.Build(true, path);
+   InputPreparer prep(M.Config());
 
    cout << "Getting data from: " << dataroot << endl;
    MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
@@ -2649,50 +1615,29 @@ void OutputIncorrects(string dataroot, MNISTReader::MNIST_list& ml)
 
    ColVector X;
    ColVector Y;
+   Matrix in;
 
-   double avg_e = 0.0;
-   int count = 0;
-   //int bad = 0;
    while (reader.read_next()) {
       X = reader.data();
       Y = reader.label();
-      vector_of_matrix m(1);
-
-      m[0].resize(28, 28);
-      TrasformMNISTtoMatrix(m[0], X);
-      ScaleToOne(m[0].data(), (int)(m[0].rows() * m[0].cols()));
-      Matrix current_data(m[0]);
-
-      for (auto lli : ConvoLayerList) {
-         m = lli->Eval(m);
-      }
-
-      ColVector cv;
-      cv = LayerList[0]->Eval(m[0].col(0));
-      for (int i = 1; i < LayerList.size(); i++) {
-         cv = LayerList[i]->Eval(cv);
-      }
+      prep.Prepare(X, in);
+      ColVector cv = Forward(M, L, in, Y);
 
       if (!stat_class.Eval(cv, Y)) {
-         //string file = path + "/bad" + "_" + to_string(GetLabel(Y)) + "." + to_string(bad) + ".bmp";
-         //MakeMatrixImage(file, current_data);
          ml.emplace_back(MNISTReader::MNIST_Pair(X, Y));
-         //bad++;
       }
-      /*
-      if (++count == 10) {
-         count = 0;
-         std::cout << " correct/incorrect " << stat_class.Correct << " , " << stat_class.Incorrect << endl;
-      }
-      */
    }
    std::cout << " correct/incorrect " << stat_class.Correct << " , " << stat_class.Incorrect << endl;
 }
 
+// Writes the network outputs of the first 10 correct and 10 incorrect
+// samples of one label to correct_<label>.csv and incorrect_<label>.csv.
 void OutputIncorrects1(string dataroot)
 {
-   //Model should already be initialized.
-   InitModel(true);
+   iModelFactory& M = GetModel();
+   dag_list L = M.Build(true, path);
+   InputPreparer prep(M.Config());
+
    int label = 2;
    Matrix correct(10, 10);
    Matrix incorrect(10, 10);
@@ -2705,44 +1650,25 @@ void OutputIncorrects1(string dataroot)
 
    ColVector X;
    ColVector Y;
+   Matrix in;
 
    int cc = 0;
    int ic = 0;
 
-   double avg_e = 0.0;
-   int count = 0;
-   //int bad = 0;
    while (reader.read_next()) {
       X = reader.data();
       Y = reader.label();
       if (GetLabel(Y) != label) {
          continue;
       }
-      vector_of_matrix m(1);
-
-      m[0].resize(28, 28);
-      TrasformMNISTtoMatrix(m[0], X);
-      ScaleToOne(m[0].data(), (int)(m[0].rows() * m[0].cols()));
-      Matrix current_data(m[0]);
-
-      for (auto lli : ConvoLayerList) {
-         m = lli->Eval(m);
-      }
-
-      ColVector cv;
-      cv = LayerList[0]->Eval(m[0].col(0));
-      for (int i = 1; i < LayerList.size(); i++) {
-         cv = LayerList[i]->Eval(cv);
-      }
+      prep.Prepare(X, in);
+      ColVector cv = Forward(M, L, in, Y);
 
       if (stat_class.Eval(cv, Y)) {
-         //string file = path + "/bad" + "_" + to_string(GetLabel(Y)) + "." + to_string(bad) + ".bmp";
-         //MakeMatrixImage(file, current_data);
          if (cc < 10) {
             correct.col(cc) = cv;
             cc++;
          }
-         //bad++;
       }
       else {
          if (ic < 10) {
@@ -2991,54 +1917,17 @@ void Train1(int nloop, string dataroot, double eta, int load)
 
 void Test(string dataroot)
 {
-   InitModel(true);
+   iModelFactory& M = GetModel();
+   PrintModelInfo(M);
+   dag_list L = M.Build(true, path);
+   InputPreparer prep(M.Config());
 
    MNISTReader reader(dataroot + "/test/t10k-images-idx3-ubyte",
                       dataroot + "/test/t10k-labels-idx1-ubyte");
 
    ClassifierStats stat_class;
+   Evaluate(M, L, prep, reader, stat_class);
 
-   ColVector X;
-   ColVector Y;
-
-   double avg_e = 0.0;
-   int count = 0;
-
-   LogPolarSupportMatrix lpsm = PrecomputeLogPolarSupportMatrix(28, 28, 28, 28);
-
-   while (reader.read_next()) {
-      X = reader.data();
-      Y = reader.label();
-      vector_of_matrix m(1);
-
-      Matrix temp(28, 28);
-      m[0].resize(INPUT_ROWS, INPUT_COLS);
-      TrasformMNISTtoMatrix(m[0], X);
-      ScaleToOne(m[0].data(), (int)(temp.rows() * temp.cols()));
-#ifdef LOGPOLAR
-            ConvertToLogPolar(temp, m[0], lpsm);
-#else
-            m[0] = temp;
-#endif
-      for (auto lli : ConvoLayerList) {
-         m = lli->Eval(m);
-      }
-
-      ColVector cv;
-      cv = LayerList[0]->Eval(m[0].col(0));
-      for (int i = 1; i < LayerList.size(); i++) {
-         cv = LayerList[i]->Eval(cv);
-      }
-
-      double e = loss->Eval(cv, Y);
-      stat_class.Eval(cv, Y);
-      /*
-      if (++count == 10) {
-         count = 0;
-         std::cout << " correct/incorrect " << stat_class.Correct << " , " << stat_class.Incorrect << endl;
-      }
-      */
-   }
    std::cout << " correct/incorrect " << stat_class.Correct << " , " << stat_class.Incorrect << endl;
 }
 
@@ -3238,11 +2127,30 @@ void TestFourierLayer()
    os1 << J;
 }
 
-int main(int argc, char* argv[])
+int main(int argc_in, char* argv_in[])
 {
    try {
       std::cout << "Starting Convolution MNIST\n";
       string dataroot = default_dataroot;
+
+      RegisterModels();
+
+      // Take --model=<name> out of the arguments (it can be anywhere), so the
+      // commands below see only their own parameters.
+      vector<char*> args;
+      const string model_opt = "--model=";
+      for (int i = 0; i < argc_in; i++) {
+         string a = argv_in[i];
+         if (a.compare(0, model_opt.size(), model_opt) == 0) {
+            model_key = a.substr(model_opt.size());
+         }
+         else {
+            args.push_back(argv_in[i]);
+         }
+      }
+      int argc = (int)args.size();
+      char** argv = args.data();
+      GetModel();  // Fails here if the model name is unknown.
       //TestSave(); ;
       //TestGradComp(dataroot);
       //TestFourierLayer();
@@ -3345,7 +2253,10 @@ int main(int argc, char* argv[])
          }
       */
       
-      if (argc > 1 && string(argv[1]) == "train") {
+      if (argc > 1 && string(argv[1]) == "list") {
+         ListModels();
+      }
+      else if (argc > 1 && string(argv[1]) == "train") {
          if (argc < 4) {
             cout << "Not enough parameters.  Parameters: train | epochs | eta | read stored coefs (0|1) [optional] | dataroot [optional] | path [optional]" << endl;
             return 0;
@@ -3454,7 +2365,8 @@ int main(int argc, char* argv[])
          NetGrowthExp();
       }
       else {
-         cout << "Enter a command." << endl;
+         cout << "Enter a command: train | test | findbad | smooth | blp | lp | corlp | cor | exp | list" << endl;
+         cout << "Add --model=<name> to pick the model (default " << model_key << ").  The list command shows the models." << endl;
       }
    }
    catch (const std::exception& ex) {
