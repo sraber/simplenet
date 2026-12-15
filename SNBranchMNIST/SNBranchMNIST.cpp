@@ -52,9 +52,15 @@ const double branch_pass_threshold = 0.6;
 #include <fft1.h>
 
 #include <map>
+#include <filesystem>
 
 #include <utility.h>
+#ifdef _WIN32
 #include <conio.h>
+#else
+#include <sys/select.h>
+#include <unistd.h>
+#endif
 
 #include <LogPolar.h>
 
@@ -64,7 +70,19 @@ int gAutoSave = 0;
 int gTrainingBranch = 4;
 int gWarmupOn = 0;
 
-string path = "C:\\projects\\neuralnet\\simplenet\\SNBranchMNIST\\weights";
+// Project folder.  The build sets PROJECT_DIR (Visual Studio: $(ProjectDir) in SNBranchMNIST.vcxproj;
+// g++/clang: -DPROJECT_DIR='R"(/path/to/SNBranchMNIST)"').
+// Without it, paths are relative to the working directory.
+#ifdef PROJECT_DIR
+const std::filesystem::path project_dir = PROJECT_DIR;
+#else
+const std::filesystem::path project_dir = ".";
+#endif
+
+// Weights folder.  Can be changed on the command line.
+string path = (project_dir / "weights").string();
+// Default MNIST data folder, relative to the project folder.  Can be changed on the command line.
+const string default_dataroot = (project_dir / ".." / "data" / "MNIST").string();
 string model_name = "layer";
 
 void TrasformMNISTtoMatrix(Matrix& m, ColVector& x)
@@ -165,8 +183,8 @@ class StatRunningAverage
    ofstream owfSdv;
 public:
    StatRunningAverage(string path, string model, string param, unsigned int window_size, bool truncate = true) :
-      owfAvg(path + "\\" + model + "." + param + ".avg.csv", truncate ? ios::trunc : std::ios::app ),
-      owfSdv(path + "\\" + model + "." + param + ".sdv.csv", truncate ? ios::trunc : std::ios::app),
+      owfAvg(path + "/" + model + "." + param + ".avg.csv", truncate ? ios::trunc : std::ios::app ),
+      owfSdv(path + "/" + model + "." + param + ".sdv.csv", truncate ? ios::trunc : std::ios::app),
       BSize(window_size),
       avg(0.0),
       buffer(0),
@@ -336,7 +354,7 @@ public:
 
 class iDAGObj {
 public:
-   virtual ~iDAGObj() = 0 {};
+   virtual ~iDAGObj() = 0;
    virtual void Eval() = 0;
    virtual void BackProp() = 0;
    virtual void Update(double eta) = 0;
@@ -345,6 +363,7 @@ public:
    virtual void ApplyStash() = 0;
    virtual  int GetID() = 0;
 };
+inline iDAGObj::~iDAGObj() {}
 
 class DAGConvoLayerObj : public iDAGObj
 {
@@ -1278,7 +1297,7 @@ public:
 
 void InitLeNet5AModel(bool restore)
 {
-   INITIALIZE("LeNet5\\LeNet5A", optoADAM)
+   INITIALIZE("LeNet5/LeNet5A", optoADAM)
    gModelBranches = 1;
 
    LayerList.clear();
@@ -1445,7 +1464,7 @@ void InitLeNet5AModel(bool restore)
 
 void InitLeNet5BModel(bool restore)
 {
-   INITIALIZE("LeNet5\\LeNet5B", optoADAM)
+   INITIALIZE("LeNet5/LeNet5B", optoADAM)
    gModelBranches = 1;
    //bool strestore = restore;
    bool strestore = true;
@@ -1790,7 +1809,7 @@ void InitLeNet5BModel(bool restore)
 
 void LocalizerInitLeNet5B(bool restore)
 {
-   INITIALIZE("LeNet5\\LeNet5B", optoADAM);
+   INITIALIZE("LeNet5/LeNet5B", optoADAM);
    gModelBranches = 1;
 
    LayerList.clear();
@@ -1971,7 +1990,7 @@ void LocalizerInitLeNet5B(bool restore)
 // Well this didn't work!!
 void LocalizerInitLeNet5B1(bool restore)
 {
-   INITIALIZE("LeNet5\\LeNet5B1", optoADAM);
+   INITIALIZE("LeNet5/LeNet5B1", optoADAM);
    gModelBranches = 1;
 
    LayerList.clear();
@@ -2127,7 +2146,7 @@ void LocalizerInitLeNet5B1(bool restore)
 
 void InitLPBranchModel1(bool restore)
 {
-   INITIALIZE("LPB1\\LPB1", optoADAM)
+   INITIALIZE("LPB1/LPB1", optoADAM)
    gModelBranches = 1;
 
    optoADAM::B1 = 0.9;
@@ -2241,7 +2260,7 @@ void InitLPBranchModel1(bool restore)
 
 void InitLPBranchModel1S(bool restore)
 {
-   INITIALIZE("LPB1\\LPB1S", optoADAM)
+   INITIALIZE("LPB1/LPB1S", optoADAM)
    gModelBranches = 1;
 
    optoADAM::B1 = 0.9;
@@ -2385,7 +2404,7 @@ void InitLPBranchModel1S(bool restore)
 
 void InitLPBranchModel1T(bool restore)
 {
-   INITIALIZE("LPB1\\LPB1T", optoLowPass)
+   INITIALIZE("LPB1/LPB1T", optoLowPass)
    gModelBranches = 1;
 
 
@@ -2767,7 +2786,7 @@ void InitLPBranchModel1T(bool restore)
 
 void InitLPBranchModel2T(bool restore)
 {
-   INITIALIZE("LPB2\\LPB2T", optoLowPass)
+   INITIALIZE("LPB2/LPB2T", optoLowPass)
    gModelBranches = 2;
 
 
@@ -3284,7 +3303,7 @@ void InitLPBranchModel2T(bool restore)
 
 void InitLPBranchModel3T(bool restore)
 {
-   INITIALIZE("LPB3\\LPB3T", optoADAM)
+   INITIALIZE("LPB3/LPB3T", optoADAM)
    gModelBranches = 3;
 
 
@@ -3656,7 +3675,7 @@ void InitLPBranchModel3T(bool restore)
 
 void InitLPBranchModel4(bool restore)
 {
-   INITIALIZE("LPB4\\LPB4", optoADAM)
+   INITIALIZE("LPB4/LPB4", optoADAM)
    gModelBranches = 5;
 
    // lrestore controls when warm-up is on.
@@ -3917,7 +3936,7 @@ void InitLPBranchModel4(bool restore)
 
 void InitLPBranchModel5(bool restore)
 {
-   INITIALIZE("LPB5\\LPB5", optoADAM)
+   INITIALIZE("LPB5/LPB5", optoADAM)
       gModelBranches = 5;
 
 
@@ -4182,7 +4201,7 @@ void InitLPBranchModel5(bool restore)
 
 void InitLPBranchModel6(bool restore)
 {
-   INITIALIZE("LPB6\\LPB6", optoADAM)
+   INITIALIZE("LPB6/LPB6", optoADAM)
    gModelBranches = 5;
 
    // lrestore controls when warm-up is on.
@@ -4524,7 +4543,7 @@ void InitLPBranchModel6(bool restore)
 //
 void InitLPBranchModel6A(bool restore)
 {
-   INITIALIZE("LPB6\\LPB6", optoADAM)
+   INITIALIZE("LPB6/LPB6", optoADAM)
    gModelBranches = 5;
 
    // It only makes sence to initialize the parameters when gTrainingBranch is set to 4.
@@ -4862,7 +4881,7 @@ void InitLPBranchModel6A(bool restore)
 //
 void InitLPBranchModel7A(bool restore)
 {
-   INITIALIZE("LPB7\\LPB7", optoADAM)
+   INITIALIZE("LPB7/LPB7", optoADAM)
    gModelBranches = 5;
 
    // It only makes sence to initialize the parameters when gTrainingBranch is set to 4.
@@ -5150,7 +5169,7 @@ void InitLPBranchModel7A(bool restore)
 //
 void InitLPBranchModel8(bool restore)
 {
-   INITIALIZE("LPB8\\LPB8", optoADAM)
+   INITIALIZE("LPB8/LPB8", optoADAM)
       gModelBranches = 5;
 
    // It only makes sence to initialize the parameters when gTrainingBranch is set to 4.
@@ -5439,7 +5458,7 @@ void InitCharacterEmbedding(bool restore, int number)
    //       There should be no training on the spacial transformer.
 
 
-   string model = "LPCE\\LPCE." + to_string(number);
+   string model = "LPCE/LPCE." + to_string(number);
    INITIALIZE(model, optoADAM)
    gModelBranches = 1;
 
@@ -5493,7 +5512,7 @@ void InitCharacterEmbedding(bool restore, int number)
       l = 202;
       shared_ptr<FilterLayer2D> pl = make_shared<FilterLayer2D>(size_ct_in, 1, size_ct_out, size_ct_kern, 1,
          make_unique<actReLU>(),
-         st_restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, "LPCE\\LPB6." + to_string(l))) :
+         st_restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, "LPCE/LPB6." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>(),
          true); // No bias. true/false
@@ -5683,7 +5702,7 @@ void InitCharacterEmbedding(bool restore, int number)
 //          and rotation into the sample.  Rotation is +- pi/8 rad.
 void InitLPBranchModel9(bool restore)
 {
-   INITIALIZE("LPB9\\LPB9", optoADAM)
+   INITIALIZE("LPB9/LPB9", optoADAM)
    gModelBranches = 5;
 
    optoADAM::B1 = 0.9;
@@ -6273,7 +6292,7 @@ void InitLPBranchModel9(bool restore)
 }
 void InitLPBranchModel9A(bool restore)
 {
-   INITIALIZE("LPB9\\LPB9A", optoADAM)
+   INITIALIZE("LPB9/LPB9A", optoADAM)
    gModelBranches = 5;
 
    optoADAM::B1 = 0.9;
@@ -6937,23 +6956,36 @@ void ComputeCentroid(double& x, double& y, Matrix& m)
       }
 }
 
+// Returns the key pressed, or -1 if none is waiting.
+// On Linux and macOS the terminal is line buffered, so type the key and press Enter.
 int getch_noblock() {
+#ifdef _WIN32
    if (_kbhit())
       return _getch();
    else
       return -1;
+#else
+   fd_set fds;
+   FD_ZERO(&fds);
+   FD_SET(STDIN_FILENO, &fds);
+   timeval tv = { 0, 0 };
+   char c;
+   if (select(STDIN_FILENO + 1, &fds, nullptr, nullptr, &tv) > 0 && read(STDIN_FILENO, &c, 1) == 1)
+      return c;
+   return -1;
+#endif
 }
 
 void TestModel(string dataroot, bool test_on_train = false)
 {
    MNISTReader reader1;
    if (test_on_train) {
-      reader1.open(dataroot + "\\train\\train-images-idx3-ubyte",
-         dataroot + "\\train\\train-labels-idx1-ubyte");
+      reader1.open(dataroot + "/train/train-images-idx3-ubyte",
+         dataroot + "/train/train-labels-idx1-ubyte");
    }
    else {
-      reader1.open(dataroot + "\\test\\t10k-images-idx3-ubyte",
-         dataroot + "\\test\\t10k-labels-idx1-ubyte");
+      reader1.open(dataroot + "/test/t10k-images-idx3-ubyte",
+         dataroot + "/test/t10k-labels-idx1-ubyte");
    }
 
 
@@ -7094,9 +7126,9 @@ void TestModel(string dataroot, bool test_on_train = false)
                   T(0) = cos(ang); T(1) = -sin(ang); T(2) = sin(ang); T(3) = cos(ang);
                   T(4) = CMap[200].v[1] - 13.5; 
                   T(5) = CMap[200].v[0] - 13.5;
-                  MakeMatrixImage(path + "\\org." + to_string(count) + ".bmp", temp);
+                  MakeMatrixImage(path + "/org." + to_string(count) + ".bmp", temp);
                   st.Eval(temp, temp, T);
-                  MakeMatrixImage(path + "\\fix." + to_string(count) + ".bmp", temp);
+                  MakeMatrixImage(path + "/fix." + to_string(count) + ".bmp", temp);
                }
                else if (c == 'E' || c == 'e') {
                   exit(0);
@@ -7106,7 +7138,7 @@ void TestModel(string dataroot, bool test_on_train = false)
       }
       else if(bsave) {
          int nl = GetLabel(ErrorContext::label);
-         MakeMatrixImage(path + "\\wrong.L" + to_string(nl) + "." + to_string(count) + ".bmp", temp);
+         MakeMatrixImage(path + "/wrong.L" + to_string(nl) + "." + to_string(count) + ".bmp", temp);
       }
       
       //if (bsingle) {
@@ -7174,8 +7206,8 @@ void MakeFat(Matrix& g)
 // identified images.
 void MakeListOfCorrect(string dataroot)
 {
-   MNISTReader reader1(dataroot + "\\train\\train-images-idx3-ubyte",
-      dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader1(dataroot + "/train/train-images-idx3-ubyte",
+      dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(true);
 
@@ -7226,11 +7258,11 @@ void MakeListOfCorrect(string dataroot)
    }
    std::cout << "Complete. " << index << " items saved." << endl;
 
-   PutMatrix(indexes, path + "\\localizer_training.dat");
+   PutMatrix(indexes, path + "/localizer_training.dat");
 
    //std::cout << "test storage" << endl;
 
-   //GetMatrix(indexes, path + "\\localizer_training.dat");
+   //GetMatrix(indexes, path + "/localizer_training.dat");
    //cout << indexes;
 }
 
@@ -7255,8 +7287,8 @@ cout << dataroot << endl;
    cout << "Using linear convolution." << endl;
 #endif // USE_FFT
 
-   MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-      dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+      dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(load > 0 ? true : false);
 
@@ -7485,8 +7517,8 @@ void Train2(int nloop, string dataroot, double eta, int load, int eta2 )
    cout << "Using Average or Max Pool." << endl;
 #endif
 
-   MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-      dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+      dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(load > 0 ? true : false);
 
@@ -7534,7 +7566,7 @@ void Train2(int nloop, string dataroot, double eta, int load, int eta2 )
    /*
    cout << "!!!!!!!!!!!!!!!!!!!!!!!!!!!! Loading the localizer training indexes. !!!!!!!!!!!!!!!" << endl;
    Eigen::VectorXi indexes;
-   GetMatrix(indexes, path + "\\localizer_training.dat");
+   GetMatrix(indexes, path + "/localizer_training.dat");
 
    cout << "Loading the training data." << endl;
    int minst_counter = 0;
@@ -7681,7 +7713,7 @@ FULL:
          if (correct) { total_correct++; }
          else {
             //total_wrong++;
-            //MakeMatrixImage(path + "\\wrong." + to_string(total_wrong) + ".bmp", theInput);
+            //MakeMatrixImage(path + "/wrong." + to_string(total_wrong) + ".bmp", theInput);
             //if (total_wrong > 29) {
             //   exit(0);
             //}
@@ -7800,8 +7832,8 @@ void Train3(int nloop, string dataroot, double eta, int load)
 #endif // USE_FFT
 
 
-   MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-      dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+      dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(load > 0 ? true : false);
 
@@ -8062,8 +8094,8 @@ void TrainLocalizer(int nloop, string dataroot, double eta, int load)
    cout << "Using Average or Max Pool." << endl;
 #endif
 
-   MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-      dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+      dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(load > 0 ? true : false);
 
@@ -8091,7 +8123,7 @@ void TrainLocalizer(int nloop, string dataroot, double eta, int load)
 
    cout << "Loading the localizer training indexes." << endl;
    Eigen::VectorXi indexes;
-   GetMatrix(indexes, path + "\\localizer_training.dat");
+   GetMatrix(indexes, path + "/localizer_training.dat");
 
    cout << "Loading the training data." << endl;
    int minst_counter = 0;
@@ -8398,8 +8430,8 @@ void Train4(int nloop, string dataroot, double eta, int load, int batch_size, in
 #endif
    cout << "eta2 = " << eta2 << endl;
 
-   MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-      dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+      dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(load > 0 ? true : false);
 
@@ -8463,7 +8495,7 @@ void Train4(int nloop, string dataroot, double eta, int load, int batch_size, in
    /*
    cout << "!!!!!!!!!!!!!!!!!!!!!!!!!!!! Loading the localizer training indexes. !!!!!!!!!!!!!!!" << endl;
    Eigen::VectorXi indexes;
-   GetMatrix(indexes, path + "\\localizer_training.dat");
+   GetMatrix(indexes, path + "/localizer_training.dat");
 
    cout << "Loading the training data." << endl;
    int minst_counter = 0;
@@ -8900,12 +8932,12 @@ void TestCharacterEmbedding(int number, string dataroot, bool test_on_train )
 
    MNISTReader reader1;
    if (test_on_train) {
-      reader1.open(dataroot + "\\train\\train-images-idx3-ubyte",
-         dataroot + "\\train\\train-labels-idx1-ubyte");
+      reader1.open(dataroot + "/train/train-images-idx3-ubyte",
+         dataroot + "/train/train-labels-idx1-ubyte");
    }
    else {
-      reader1.open(dataroot + "\\test\\t10k-images-idx3-ubyte",
-         dataroot + "\\test\\t10k-labels-idx1-ubyte");
+      reader1.open(dataroot + "/test/t10k-images-idx3-ubyte",
+         dataroot + "/test/t10k-labels-idx1-ubyte");
    }
 
    InitCharacterEmbedding(true, number);
@@ -8944,7 +8976,7 @@ void TestCharacterEmbedding(int number, string dataroot, bool test_on_train )
       cin >> c;
       cout << endl;
       if (c == 'Y' || c == 'y') {
-         MakeMatrixImage(path + "\\org." + to_string(count) + ".bmp", temp);
+         MakeMatrixImage(path + "/org." + to_string(count) + ".bmp", temp);
       }
       else if (c == 'E' || c == 'e') {
          exit(0);
@@ -8973,8 +9005,8 @@ void TrainCharacterEmbedding(int number, int nloop, double eta, string dataroot)
 
    model_name = "CE." + to_string(number);
 
-   MNISTReader reader(dataroot + "\\train\\train-images-idx3-ubyte",
-      dataroot + "\\train\\train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+      dataroot + "/train/train-labels-idx1-ubyte");
 
    int load = 0;
    InitCharacterEmbedding(load > 0 ? true : false, number);
@@ -9001,7 +9033,7 @@ void TrainCharacterEmbedding(int number, int nloop, double eta, string dataroot)
 
    cout << "Loading the localizer training indexes." << endl;
    Eigen::VectorXi indexes;
-   GetMatrix(indexes, path + "\\localizer_training.dat");
+   GetMatrix(indexes, path + "/localizer_training.dat");
 
    cout << "Loading the training data." << endl;
    int minst_counter = 0;
@@ -9267,7 +9299,7 @@ void FilterMatrix(string name, int number, string dataroot, bool pad_rows, bool 
    string str_count;
    str_count = to_string(number);
 
-   string file = dataroot + "\\" + name + "." + str_count + ".wts";
+   string file = dataroot + "/" + name + "." + str_count + ".wts";
    cout << "Smooth: " << file << endl;
    Matrix m;
    GetMatrix(m, file);
@@ -9317,7 +9349,7 @@ int main(int argc, char* argv[])
 
    try {
       std::cout << "Starting Branch MNIST.  Build date: " << __DATE__ << endl;
-      string dataroot = "C:\\projects\\neuralnet\\cpp_nn_in_a_weekend-master\\data";
+      string dataroot = default_dataroot;
 
       //std::map<int, DAGContext> cm;
       //DAGContext& c1 = cm[1];
@@ -9337,7 +9369,7 @@ int main(int argc, char* argv[])
       //return 0;
 
       if (argc > 1 && string(argv[1]) == "train") {
-         if (argc < 3) {
+         if (argc < 4) {
             cout << "Not enough parameters.  Parameters: train | batches | eta | read stored coefs (0|1) [optional] | dataroot [optional] | path [optional]" << endl;
             return 0;
          }
@@ -9350,7 +9382,7 @@ int main(int argc, char* argv[])
          Train(atoi(argv[2]), dataroot, eta, load);
       }
       else if (argc > 1 && string(argv[1]) == "ltrain") {
-         if (argc < 3) {
+         if (argc < 4) {
             cout << "Not enough parameters.  Parameters: ltrain | epochs | eta | read stored coefs (0|1) [optional] | dataroot [optional] | path [optional]" << endl;
             return 0;
          }
@@ -9407,7 +9439,7 @@ int main(int argc, char* argv[])
          Train4(atoi(argv[2]), dataroot, eta, load, batch_size, eta2);
       }
       else if (argc > 1 && string(argv[1]) == "train5") {
-            if (argc < 3) {
+            if (argc < 5) {
                cout << "Not enough parameters.  Parameters: train5 | epochs | eta | number | dataroot [optional] | path [optional]" << endl;
                return 0;
             }
@@ -9471,7 +9503,7 @@ int main(int argc, char* argv[])
          cout << "Enter a command." << endl;
       }
    }
-   catch (std::exception ex) {
+   catch (const std::exception& ex) {
       cout << "Error:\n" << ex.what() << endl;
    }
 }
