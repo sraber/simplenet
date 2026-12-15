@@ -449,20 +449,22 @@ private:
 class iSampler
 {
 public:
-   virtual ~iSampler() = 0 {};
+   virtual ~iSampler() = 0;
    virtual void Eval(const vector_of_matrix& UU, vector_of_matrix& V, const SampleMatrix& sm) = 0;
    virtual vector_of_matrix Backprop(const vector_of_matrix& dV, SampleMatrix& sm) = 0;
    virtual void ComputeGridGradients(Matrix& dLdR, Matrix& dLdC, const vector_of_matrix& dLdV, const SampleMatrix& sm) = 0;
 
 };
+inline iSampler::~iSampler() {}
 
 class iGrid
 {
 public:
-   virtual ~iGrid() = 0 {};
+   virtual ~iGrid() = 0;
    virtual void Eval(SampleMatrix& sm, const ColVector& T) = 0;
    virtual RowVector Backprop(const Matrix& dLdR, const Matrix& dLdC, const SampleMatrix& sm) = 0;
 };
+inline iGrid::~iGrid() {}
 
 class samplerBiLinear : 
    public iSampler
