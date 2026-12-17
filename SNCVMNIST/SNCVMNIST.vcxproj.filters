@@ -44,5 +44,20 @@
     <ClInclude Include="..\LogPolar.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\DAG.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="models\iModelFactory.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="models\callbacks.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="models\LeNet5A.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="models\LPModel.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>
