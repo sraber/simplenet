@@ -184,6 +184,7 @@
     <ClInclude Include="..\Layer.h" />
     <ClInclude Include="..\LogPolar.h" />
     <ClInclude Include="..\DAG.h" />
+    <ClInclude Include="..\CLI11.hpp" />
     <ClInclude Include="models\iModelFactory.h" />
     <ClInclude Include="models\callbacks.h" />
     <ClInclude Include="models\LeNet5A.h" />

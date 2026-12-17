@@ -1,7 +1,9 @@
 // SNCVMNIST.cpp : This file contains the 'main' function. Program execution begins and ends there.
 //
 // Convolutional networks on MNIST.  The models are in the models folder; pick
-// one with --model=<name> (see RegisterModels and the list command).
+// one with --model <name> (see RegisterModels and the list command).
+// Command line parsing uses CLI11 (CLI11.hpp, header only, at the repo root).
+// Run with --help, or <command> --help, to see the commands and options.
 #include <Eigen>
 #include <iostream>
 #include <iomanip>
@@ -32,6 +34,8 @@
 
 #include <LogPolar.h>
 #include "models/callbacks.h"
+
+#include <CLI11.hpp>
 
 
 // Project folder.  The build sets PROJECT_DIR (Visual Studio: $(ProjectDir) in SNCVMNIST.vcxproj;
@@ -610,7 +614,7 @@ int GetLabel(ColVector& lv)
 // Each model lives in its own header in the models folder and implements
 // iModelFactory (models/iModelFactory.h).  To add a model, write its header,
 // include it here, and add one Register line to RegisterModels.
-// Pick a model on the command line with --model=<name>.
+// Pick a model on the command line with --model <name>.
 //
 #include "models/LeNet5A.h"
 #include "models/LPModel.h"
@@ -641,7 +645,7 @@ iModelFactory& GetModel()
 
 void ListModels()
 {
-   cout << "Models (--model=<name>):" << endl;
+   cout << "Models (--model <name>):" << endl;
    for (auto& m : Models) {
       ModelConfig c = m.second->Config();
       cout << "   " << m.first << (m.first == model_key ? " (default)" : "")
@@ -1446,6 +1450,7 @@ private:
 };
 
 // Training settings that are not part of a model.
+// Each one can be set on the train command line (see main).
 struct TrainConfig {
    int reader_batch = 1000;  // Samples read from MNIST at a time.  Should divide into 60K.
    int batch = 100;          // Random samples drawn per block.  Should divide evenly into reader_batch.
@@ -1469,9 +1474,8 @@ void Evaluate(iModelFactory& M, dag_list& L, InputPreparer& prep, MNISTReader& r
    }
 }
 
-void Train(int nloop, string dataroot, double eta, int load)
+void Train(int nloop, string dataroot, double eta, bool load, const TrainConfig& tc)
 {
-   TrainConfig tc;
    iModelFactory& M = GetModel();
 
    cout << dataroot << endl;
@@ -1492,7 +1496,7 @@ void Train(int nloop, string dataroot, double eta, int load)
    MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
                       dataroot + "/train/train-labels-idx1-ubyte");
 
-   dag_list L = M.Build(load > 0, path);
+   dag_list L = M.Build(load, path);
    InputPreparer prep(M.Config());
 
    StashAll(L);
@@ -1792,7 +1796,7 @@ void Correlate(string name1, string name2, string name_out)
    ocsv.Write(cr, 0);
 }
 
-int main(int argc_in, char* argv_in[])
+int main(int argc, char* argv[])
 {
    try {
       std::cout << "Starting Convolution MNIST\n";
@@ -1800,137 +1804,83 @@ int main(int argc_in, char* argv_in[])
 
       RegisterModels();
 
-      // Take --model=<name> out of the arguments (it can be anywhere), so the
-      // commands below see only their own parameters.
-      vector<char*> args;
-      const string model_opt = "--model=";
-      for (int i = 0; i < argc_in; i++) {
-         string a = argv_in[i];
-         if (a.compare(0, model_opt.size(), model_opt) == 0) {
-            model_key = a.substr(model_opt.size());
-         }
-         else {
-            args.push_back(argv_in[i]);
-         }
+      vector<string> model_names;
+      for (auto& m : Models) { model_names.push_back(m.first); }
+
+      CLI::App app{ "Convolutional networks on MNIST." };
+      app.require_subcommand(1);
+
+      // Options for every command.  They can go before or after the command.
+      app.add_option("-m,--model", model_key, "Model to use.  The list command shows the models.")
+         ->check(CLI::IsMember(model_names))
+         ->capture_default_str();
+      app.add_option("-p,--path", path, "Weights folder")->capture_default_str();
+      app.add_option("-d,--dataroot", dataroot, "MNIST data folder")->capture_default_str();
+
+      app.add_subcommand("list", "List the models")
+         ->callback([]() { ListModels(); });
+
+      // train
+      int epochs = 0;
+      double eta = 0.0;
+      bool load = false;
+      TrainConfig tc;
+      CLI::App* train = app.add_subcommand("train", "Train the model");
+      train->add_option("epochs", epochs, "Number of passes over the training set")->required();
+      train->add_option("eta", eta, "Learning rate")->required();
+      train->add_flag("-l,--load", load, "Start from the stored weights");
+      train->add_option("--reader-batch", tc.reader_batch, "Samples read from MNIST at a time.  Should divide into 60K.")->capture_default_str();
+      train->add_option("--batch", tc.batch, "Random samples drawn per block")->capture_default_str();
+      train->add_option("--batch-loop", tc.batch_loop, "Blocks per reader batch")->capture_default_str();
+      train->add_flag("--per-sample,!--per-batch", tc.per_sample_update,
+                      "Update the weights after every sample (default), or once per block with --per-batch");
+      train->callback([&]() { Train(epochs, dataroot, eta, load, tc); });
+
+      app.add_subcommand("test", "Test the model on the MNIST test set")
+         ->callback([&]() { Test(dataroot); });
+
+      app.add_subcommand("findbad", "Write out the training samples the model gets wrong")
+         ->callback([&]() { OutputIncorrects1(dataroot); });
+
+      double sigma = 2.0;
+      CLI::App* smooth = app.add_subcommand("smooth", "Smooth the first layer kernels");
+      smooth->add_option("-s,--sigma", sigma, "Gaussian sigma")->capture_default_str();
+      smooth->callback([&]() { FilterTop(sigma); });
+
+      int label = 0;
+      CLI::App* blp = app.add_subcommand("blp", "Make log-polar correlations for one digit");
+      blp->add_option("label", label, "Digit label")->required()->check(CLI::Range(0, 9));
+      blp->callback([&]() { MakeCorrelations(dataroot, label); });
+
+      string name1, name2, name3;
+      CLI::App* lp = app.add_subcommand("lp", "Make a log-polar image");
+      lp->add_option("name1", name1, "Input name")->required();
+      lp->add_option("name2", name2, "Output name")->required();
+      lp->callback([&]() { MakeLogPolar(name1, name2); });
+
+      CLI::App* corlp = app.add_subcommand("corlp", "Correlate two images in log-polar space");
+      corlp->add_option("name1", name1, "First input name")->required();
+      corlp->add_option("name2", name2, "Second input name")->required();
+      corlp->add_option("name3", name3, "Output name")->required();
+      corlp->callback([&]() { CompareLogPolar(name1, name2, name3); });
+
+      CLI::App* cor = app.add_subcommand("cor", "Correlate two images");
+      cor->add_option("name1", name1, "First input name")->required();
+      cor->add_option("name2", name2, "Second input name")->required();
+      cor->add_option("name3", name3, "Output name")->required();
+      cor->callback([&]() { Correlate(name1, name2, name3); });
+
+      app.add_subcommand("exp", "Net growth experiment")
+         ->callback([]() { NetGrowthExp(); });
+
+      // Let the global options (--model, --path, --dataroot) follow the command.
+      for (CLI::App* sub : app.get_subcommands({})) { sub->fallthrough(); }
+
+      try {
+         app.parse(argc, argv);
       }
-      int argc = (int)args.size();
-      char** argv = args.data();
-      GetModel();  // Fails here if the model name is unknown.
-      
-      if (argc > 1 && string(argv[1]) == "list") {
-         ListModels();
-      }
-      else if (argc > 1 && string(argv[1]) == "train") {
-         if (argc < 4) {
-            cout << "Not enough parameters.  Parameters: train | epochs | eta | read stored coefs (0|1) [optional] | dataroot [optional] | path [optional]" << endl;
-            return 0;
-         }
-         double eta = atof(argv[3]);
-         int load = 0;
-         if (argc > 4) { load = atoi(argv[4]); }
-         if (argc > 5) { dataroot = argv[5]; }
-         if (argc > 6) { path = argv[6]; }
-
-         Train(atoi(argv[2]), dataroot, eta, load);
-         //Train1(atoi(argv[2]), dataroot, eta, load);
-      }
-      else if(argc > 1 && string(argv[1]) == "findbad") {
-
-         if (argc < 1) {
-            cout << "Not enough parameters.  Parameters: findbad | dataroot [optional] | path [optional]" << endl;
-            return 0;
-         }
-
-         if (argc > 2) { dataroot = argv[2]; }
-         if (argc > 3) { path = argv[3]; }
-
-         OutputIncorrects1(dataroot);
-      }
-      else if(argc > 1 && string(argv[1]) == "smooth") {
-
-         if (argc < 1) {
-            cout << "Not enough parameters.  Parameters: smooth | sigma [optional] | path [optional]" << endl;
-            return 0;
-         }
-         
-         double sigma = 2.0;
-         if (argc > 2) { sigma = atof(argv[2]); }
-         if (argc > 3) { path = argv[3]; }
-
-         FilterTop(sigma);
-      }
-      else if(argc > 1 && string(argv[1]) == "blp") {
-
-         if (argc < 3) {
-            cout << "Not enough parameters.  Parameters: blp | label | dataroot [optional] | path [optional]" << endl;
-            return 0;
-         }
-         int label = atoi(argv[2]);
-         if (argc > 3) { dataroot = argv[3]; }
-         if (argc > 4) { path = argv[4]; }
-
-         MakeCorrelations(dataroot,label);
-      }
-      else if(argc > 1 && string(argv[1]) == "lp") {
-
-         if (argc < 4) {
-            cout << "Not enough parameters.  Parameters: lp |  name 1 | name 2 | path [optional]" << endl;
-            return 0;
-         }
-         string name1, name2;
-         name1 = argv[2];
-         name2 = argv[3];
-         if (argc > 4) { path = argv[4]; }
-
-         MakeLogPolar(name1,name2);
-      }
-      else if(argc > 1 && string(argv[1]) == "corlp") {
-
-         if (argc < 5) {
-            cout << "Not enough parameters.  Parameters: corlp |  name 1 | name 2  |  name 3 | path [optional]" << endl;
-            return 0;
-         }
-         string name1, name2, name3;
-         name1 = argv[2];
-         name2 = argv[3];
-         name3 = argv[4];
-         if (argc > 5) { path = argv[5]; }
-
-         CompareLogPolar(name1,name2,name3);
-      }
-      else if(argc > 1 && string(argv[1]) == "cor") {
-
-         if (argc < 5) {
-            cout << "Not enough parameters.  Parameters: cor |  name 1 | name 2 |  name 3 | path [optional]" << endl;
-            return 0;
-         }
-         string name1, name2, name3;
-         name1 = argv[2];
-         name2 = argv[3];
-         name3 = argv[4];
-         if (argc > 5) { path = argv[5]; }
-
-         Correlate(name1,name2,name3);
-      }
-      else if(argc > 1 && string(argv[1]) == "test") {
-
-         if (argc < 1) {
-            cout << "Not enough parameters.  Parameters: test | dataroot [optional] | path [optional]" << endl;
-            return 0;
-         }
-
-         if (argc > 2) { dataroot = argv[2]; }
-         if (argc > 3) { path = argv[3]; }
-
-         Test(dataroot);
-      }
-      else if(argc > 1 && string(argv[1]) == "exp") {
-
-         NetGrowthExp();
-      }
-      else {
-         cout << "Enter a command: train | test | findbad | smooth | blp | lp | corlp | cor | exp | list" << endl;
-         cout << "Add --model=<name> to pick the model (default " << model_key << ").  The list command shows the models." << endl;
+      catch (const CLI::ParseError& e) {
+         return app.exit(e);
       }
    }
    catch (const std::exception& ex) {

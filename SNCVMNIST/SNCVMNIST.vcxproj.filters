@@ -47,6 +47,9 @@
     <ClInclude Include="..\DAG.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\CLI11.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="models\iModelFactory.h">
       <Filter>Header Files</Filter>
     </ClInclude>
