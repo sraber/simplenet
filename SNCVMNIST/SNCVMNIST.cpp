@@ -1810,7 +1810,9 @@ int main(int argc, char* argv[])
       CLI::App app{ "Convolutional networks on MNIST." };
       app.require_subcommand(1);
 
-      // Options for every command.  They can go before or after the command.
+      // Every value is a named option (no positional arguments), so command lines
+      // document themselves.  These options apply to every command and can go
+      // before or after it.
       app.add_option("-m,--model", model_key, "Model to use.  The list command shows the models.")
          ->check(CLI::IsMember(model_names))
          ->capture_default_str();
@@ -1826,8 +1828,8 @@ int main(int argc, char* argv[])
       bool load = false;
       TrainConfig tc;
       CLI::App* train = app.add_subcommand("train", "Train the model");
-      train->add_option("epochs", epochs, "Number of passes over the training set")->required();
-      train->add_option("eta", eta, "Learning rate")->required();
+      train->add_option("-e,--epochs", epochs, "Number of passes over the training set")->required();
+      train->add_option("--eta", eta, "Learning rate")->required();
       train->add_flag("-l,--load", load, "Start from the stored weights");
       train->add_option("--reader-batch", tc.reader_batch, "Samples read from MNIST at a time.  Should divide into 60K.")->capture_default_str();
       train->add_option("--batch", tc.batch, "Random samples drawn per block")->capture_default_str();
@@ -1849,25 +1851,25 @@ int main(int argc, char* argv[])
 
       int label = 0;
       CLI::App* blp = app.add_subcommand("blp", "Make log-polar correlations for one digit");
-      blp->add_option("label", label, "Digit label")->required()->check(CLI::Range(0, 9));
+      blp->add_option("--label", label, "Digit label")->required()->check(CLI::Range(0, 9));
       blp->callback([&]() { MakeCorrelations(dataroot, label); });
 
       string name1, name2, name3;
       CLI::App* lp = app.add_subcommand("lp", "Make a log-polar image");
-      lp->add_option("name1", name1, "Input name")->required();
-      lp->add_option("name2", name2, "Output name")->required();
+      lp->add_option("--image", name1, "Input image name")->required();
+      lp->add_option("--out", name2, "Output name")->required();
       lp->callback([&]() { MakeLogPolar(name1, name2); });
 
       CLI::App* corlp = app.add_subcommand("corlp", "Correlate two images in log-polar space");
-      corlp->add_option("name1", name1, "First input name")->required();
-      corlp->add_option("name2", name2, "Second input name")->required();
-      corlp->add_option("name3", name3, "Output name")->required();
+      corlp->add_option("--image1", name1, "First input image name")->required();
+      corlp->add_option("--image2", name2, "Second input image name")->required();
+      corlp->add_option("--out", name3, "Output name")->required();
       corlp->callback([&]() { CompareLogPolar(name1, name2, name3); });
 
       CLI::App* cor = app.add_subcommand("cor", "Correlate two images");
-      cor->add_option("name1", name1, "First input name")->required();
-      cor->add_option("name2", name2, "Second input name")->required();
-      cor->add_option("name3", name3, "Output name")->required();
+      cor->add_option("--image1", name1, "First input image name")->required();
+      cor->add_option("--image2", name2, "Second input image name")->required();
+      cor->add_option("--out", name3, "Output name")->required();
       cor->callback([&]() { Correlate(name1, name2, name3); });
 
       app.add_subcommand("exp", "Net growth experiment")
