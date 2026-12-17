@@ -45,9 +45,17 @@ public:
    string FileName() override { return file_name; }
    ModelConfig Config() override {
       ModelConfig c;
-      c.input = InputFormat::LogPolar;
-      c.method = CorrMethod::FFT;
-      c.type = CorrType::Flat;
+      c.input = InputFormat::LogPolar;  // Cartesian, LogPolar
+      c.method = CorrMethod::FFT;       // Discrete, FFT
+      c.type = CorrType::CyclicY;       // options: Flat, CyclicY
+
+      // NOTE: Set the rows and columns to 32 when the input type is LogPolar
+      //       and to 28 when the input type is Cartesian.
+      //       This isn't a hard and fast rule.  This is what I was
+      //       doing two years ago and now I can't remember why.  I need
+      //       to check my notes.  For now I'll just follow what I was
+      //       doing back then in 2023.
+
       c.rows = 32;
       c.cols = 32;
       return c;
@@ -81,6 +89,12 @@ public:
                               Weights(restore, path, l, IWeightsToNormDist::Kaiming, chn_in),
                               make_shared<OPTO>(),
                               true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
+         if (cfg.type == CorrType::Flat) {
+             pl->SetConvolutionParameters(FilterLayer2D::ConvolutionType::CART, false, false);
+         }
+         else {
+             pl->SetConvolutionParameters(FilterLayer2D::ConvolutionType::FFT, false, true);
+         }
          ApplyConvolution(pl);
          pl->SetBackpropCallBack(MCB);
          // First layer: no need for the gradient with respect to the input.
