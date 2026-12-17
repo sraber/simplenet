@@ -339,7 +339,7 @@ public:
    ExitContext() : stop(false){}
 };
 
-class DAGBranchObj : public iDAG
+class DAGBranch : public iDAG
 {
    friend class DAGExitTest;
    DAGContext& Context1;
@@ -348,7 +348,7 @@ class DAGBranchObj : public iDAG
    double BranchWeight;
 public:
    unsigned int ID;
-   DAGBranchObj(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2, bool backprop_branch = true, double branch_weight = 0.3 ) :
+   DAGBranch(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2, bool backprop_branch = true, double branch_weight = 0.3 ) :
       ID(id),
       Context1(_pContext1),
       Context2(_pContext2),
@@ -371,7 +371,7 @@ public:
    int GetID() { return ID; }
 };
 
-class DAGJoinObj : public iDAG
+class DAGJoin : public iDAG
 {
    DAGContext& Context1;
    DAGContext& Context2;
@@ -381,7 +381,7 @@ public:
    unsigned int ID;
    // Note: The contexts are assigned at creation time.  They can't be accessed until
    //       Eval is called.
-   DAGJoinObj(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2) :
+   DAGJoin(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2) :
       ID(id),
       Context1(_pContext1),
       Context2(_pContext2)
@@ -536,7 +536,7 @@ class DAGExitTest : public iDAG
 {
    ErrorContext& Error;
    shared_ptr<ExitContext> pExit;
-   shared_ptr<DAGBranchObj> pBranch;
+   shared_ptr<DAGBranch> pBranch;
    unsigned long WarmUpCount;
    unsigned long Count;
    double BackpropLimitUpper;
@@ -544,7 +544,7 @@ class DAGExitTest : public iDAG
    double EvalBranchThreshold;
 public:
    unsigned int ID;
-   DAGExitTest(unsigned int id, shared_ptr<ExitContext> _pContext, shared_ptr<DAGBranchObj> _pBranch, ErrorContext& _pError,
+   DAGExitTest(unsigned int id, shared_ptr<ExitContext> _pContext, shared_ptr<DAGBranch> _pBranch, ErrorContext& _pError,
                unsigned long warm_up_count = 0.0, double backprop_limit_lower = -1.0, double backprop_limit_upper = -1.0, double eval_branch_threshold = 0.9) :
       ID(id),
       Count(0),
@@ -2087,7 +2087,7 @@ void InitLPBranchModel1S(bool restore)
    //
    l = 6;
    len_out_branch_t += len_out;  // out len of fully connected layer prior to Transformer layer.
-   LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[2], CMap[1]));
+   LayerList.push_back(make_shared<DAGJoin>(l, CMap[2], CMap[1]));
    //
    //-----------------------------------------------------------------------    
    // 
@@ -2321,7 +2321,7 @@ void InitLPBranchModel1T(bool restore)
       // Branch to Transform Layer -----------------------------------------
       //
       l = 11;
-      shared_ptr<DAGBranchObj> p_branch_t = make_shared<DAGBranchObj>(l, CMap[2], CMap[4], false); // false -> no backprop.
+      shared_ptr<DAGBranch> p_branch_t = make_shared<DAGBranch>(l, CMap[2], CMap[4], false); // false -> no backprop.
       LayerList.push_back(p_branch_t);
       //
       //-----------------------------------------------------------------------
@@ -2330,7 +2330,7 @@ void InitLPBranchModel1T(bool restore)
       //
       l = 12;
       len_out_branch_t += len_out;  // out len of fully connected layer prior to Transformer layer.
-      LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[4], CMap[3]));
+      LayerList.push_back(make_shared<DAGJoin>(l, CMap[4], CMap[3]));
       //
       //-----------------------------------------------------------------------  
 #ifndef TRAIN_END_TO_END
@@ -2641,7 +2641,7 @@ void InitLPBranchModel2T(bool restore)
    //
    {
       l = 11;
-      shared_ptr<DAGBranchObj> p_branch_t = make_shared<DAGBranchObj>(l, CMap[2], CMap[4], false); // false -> no backprop.
+      shared_ptr<DAGBranch> p_branch_t = make_shared<DAGBranch>(l, CMap[2], CMap[4], false); // false -> no backprop.
       LayerList.push_back(p_branch_t);
    }
    //
@@ -2651,7 +2651,7 @@ void InitLPBranchModel2T(bool restore)
    //
    l = 12;
    len_out_branch_t += len_out;  // out len of fully connected layer prior to Transformer layer.
-   LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[4], CMap[3]));
+   LayerList.push_back(make_shared<DAGJoin>(l, CMap[4], CMap[3]));
    //
    //-----------------------------------------------------------------------  
 #ifndef TRAIN_END_TO_END
@@ -2752,7 +2752,7 @@ void InitLPBranchModel2T(bool restore)
    int len_out_branch_1 = len_out;
    // This branch will be paired with Test1.
    l = 19;
-   shared_ptr<DAGBranchObj> p_branch1 = make_shared<DAGBranchObj>(l, CMap[2], CMap[6], false);
+   shared_ptr<DAGBranch> p_branch1 = make_shared<DAGBranch>(l, CMap[2], CMap[6], false);
    LayerList.push_back(p_branch1);
    //
    //-----------------------------------------------------------------------
@@ -2893,7 +2893,7 @@ void InitLPBranchModel2T(bool restore)
    //
    {
       l = 40;
-      shared_ptr<DAGBranchObj> p_branch_t = make_shared<DAGBranchObj>(l, CMap[7], CMap[9], false); // false -> no backprop.
+      shared_ptr<DAGBranch> p_branch_t = make_shared<DAGBranch>(l, CMap[7], CMap[9], false); // false -> no backprop.
       LayerList.push_back(p_branch_t);
    }
    //
@@ -2903,7 +2903,7 @@ void InitLPBranchModel2T(bool restore)
    //
    l = 41;
    len_out_branch_t += len_out;  // out len of fully connected layer prior to Transformer layer.
-   LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[9], CMap[8]));
+   LayerList.push_back(make_shared<DAGJoin>(l, CMap[9], CMap[8]));
    //
    //-----------------------------------------------------------------------  
 
@@ -2984,7 +2984,7 @@ void InitLPBranchModel2T(bool restore)
 //
    l = 46;
    len_out += len_out_branch_1;
-   LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[6], CMap[7]));
+   LayerList.push_back(make_shared<DAGJoin>(l, CMap[6], CMap[7]));
 //
 //----------------------------------------------------------------------- 
 
@@ -3010,7 +3010,7 @@ void InitLPBranchModel2T(bool restore)
    //int len_out_branch_2 = len_out;
    // This branch will be paired with Test2.
    //l = 39;
-   //shared_ptr<DAGBranchObj> p_branch2 = make_shared<DAGBranchObj>(l, pContext8, pContext_y);
+   //shared_ptr<DAGBranch> p_branch2 = make_shared<DAGBranch>(l, pContext8, pContext_y);
    //LayerList.push_back(p_branch2);
    //
    //-----------------------------------------------------------------------
@@ -3163,7 +3163,7 @@ void InitLPBranchModel3T(bool restore)
       //
       {
          l = 11 + lo;
-         shared_ptr<DAGBranchObj> p_branch_t = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 2], false); // false -> no backprop.
+         shared_ptr<DAGBranch> p_branch_t = make_shared<DAGBranch>(l, CMap[b], CMap[b + 2], false); // false -> no backprop.
          LayerList.push_back(p_branch_t);
       }
       //
@@ -3173,7 +3173,7 @@ void InitLPBranchModel3T(bool restore)
       //
       l = 12 + lo;
       len_out_branch_t += len_out;  // out len of fully connected layer prior to Transformer layer.
-      LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[b + 2], CMap[b + 1]));
+      LayerList.push_back(make_shared<DAGJoin>(l, CMap[b + 2], CMap[b + 1]));
       //
       //-----------------------------------------------------------------------  
 
@@ -3256,21 +3256,21 @@ void InitLPBranchModel3T(bool restore)
       //
       if (n > 0) {
          l = 22 + lo;
-         LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[b - 1], CMap[b]));
+         LayerList.push_back(make_shared<DAGJoin>(l, CMap[b - 1], CMap[b]));
       }
       //
       //----------------------------------------------------------------------- 
       //--------- setup the fully connected network -------------------------------------------------------------------------
       // 
-      shared_ptr<DAGBranchObj> p_branch1;
+      shared_ptr<DAGBranch> p_branch1;
       if (!last_branch) {
          // Out to Branch 2 Fully Connected Layer -----------------------------------------
          //
          // This branch will be paired with Test1.
          l = 23 + lo;
          // REVIEW: Currently no backprop from other branches .........   v 
-         //p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], false);
-         p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], true);
+         //p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], false);
+         p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], true);
          LayerList.push_back(p_branch1);
          //
          //-----------------------------------------------------------------------
@@ -3514,21 +3514,21 @@ void InitLPBranchModel4(bool restore)
       //
       if (n > 0) {
          l = 22 + lo;
-         LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[b - 1], CMap[b]));
+         LayerList.push_back(make_shared<DAGJoin>(l, CMap[b - 1], CMap[b]));
       }
       //
       //----------------------------------------------------------------------- 
       //--------- setup the fully connected network -------------------------------------------------------------------------
       // 
-      shared_ptr<DAGBranchObj> p_branch1;
+      shared_ptr<DAGBranch> p_branch1;
       if (!last_branch) {
          // Out to Branch 2 Fully Connected Layer -----------------------------------------
          //
          // This branch will be paired with Test1.
          l = 23 + lo;
          // REVIEW: Currently no backprop from other branches .........   v 
-         //p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], false);
-         p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], true);
+         //p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], false);
+         p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], true);
          LayerList.push_back(p_branch1);
          //
          //-----------------------------------------------------------------------
@@ -3780,15 +3780,15 @@ void InitLPBranchModel5(bool restore)
       //----------------------------------------------------------------------- 
       //--------- setup the fully connected network -------------------------------------------------------------------------
       // 
-      shared_ptr<DAGBranchObj> p_branch1;
+      shared_ptr<DAGBranch> p_branch1;
       if (!last_branch) {
          // Out to Branch 2 Fully Connected Layer -----------------------------------------
          //
          // This branch will be paired with Test1.
          l = 23 + lo;
          // REVIEW: Currently no backprop from other branches .........   v 
-         //p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], false);
-         p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], true);
+         //p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], false);
+         p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], true);
          LayerList.push_back(p_branch1);
          //
          //-----------------------------------------------------------------------
@@ -4053,22 +4053,22 @@ void InitLPBranchModel6(bool restore)
       //
       if (n > 0) {
          l = 22 + lo;
-         LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[b - 1], CMap[b]));
+         LayerList.push_back(make_shared<DAGJoin>(l, CMap[b - 1], CMap[b]));
       }
       //
       //----------------------------------------------------------------------- 
       //--------- setup the fully connected network -------------------------------------------------------------------------
       // 
-      shared_ptr<DAGBranchObj> p_branch1;
+      shared_ptr<DAGBranch> p_branch1;
       if (!last_branch) {
          // Out to Branch 2 Fully Connected Layer -----------------------------------------
          //
          // This branch will be paired with Test1.
          l = 23 + lo;
          // REVIEW: Currently no backprop from other branches .........   v 
-         //p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], false);
+         //p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], false);
          // Branch backprop percent ------------------------------------------ v
-         p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], true, 0.1);
+         p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], true, 0.1);
          LayerList.push_back(p_branch1);
          //
          //-----------------------------------------------------------------------
@@ -4393,22 +4393,22 @@ void InitLPBranchModel6A(bool restore)
       //
       if (n > 0) {
          l = 22 + lo;
-         LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[b - 1], CMap[b]));
+         LayerList.push_back(make_shared<DAGJoin>(l, CMap[b - 1], CMap[b]));
       }
       //
       //----------------------------------------------------------------------- 
       //--------- setup the fully connected network -------------------------------------------------------------------------
       // 
-      shared_ptr<DAGBranchObj> p_branch1;
+      shared_ptr<DAGBranch> p_branch1;
       if (!last_branch) {
          // Out to Branch 2 Fully Connected Layer -----------------------------------------
          //
          // This branch will be paired with Test1.
          l = 23 + lo;
          // REVIEW: Currently no backprop from other branches .........   v 
-         //p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], false);
+         //p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], false);
          // Branch backprop percent ------------------------------------------ v
-         p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], true, 0.1);
+         p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], true, 0.1);
          LayerList.push_back(p_branch1);
          //
          //-----------------------------------------------------------------------
@@ -4731,7 +4731,7 @@ void InitLPBranchModel7A(bool restore)
       //
       if (n > 0) {
          l = 22 + lo;
-         LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[b - 1], CMap[b]));
+         LayerList.push_back(make_shared<DAGJoin>(l, CMap[b - 1], CMap[b]));
       }
       //
       //----------------------------------------------------------------------- 
@@ -4768,16 +4768,16 @@ void InitLPBranchModel7A(bool restore)
       //---------------------------------------------------------------      
       //--------- Branch Layer -------------------------------------------------------------------------
       // 
-      shared_ptr<DAGBranchObj> p_branch1;
+      shared_ptr<DAGBranch> p_branch1;
       if (!last_branch) {
          // Out to Branch 2 Fully Connected Layer -----------------------------------------
          //
          // This branch will be paired with Test1.
          l = 23 + lo;
          // REVIEW: Currently no backprop from other branches .........   v 
-         //p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], false);
+         //p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], false);
          // Branch backprop percent ------------------------------------------ v
-         p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], true, 0.1);
+         p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], true, 0.1);
          LayerList.push_back(p_branch1);
          //
          //-----------------------------------------------------------------------
@@ -5017,7 +5017,7 @@ void InitLPBranchModel8(bool restore)
 
       //--------- setup the fully connected network -------------------------------------------------------------------------
       // 
-      shared_ptr<DAGBranchObj> p_branch1;
+      shared_ptr<DAGBranch> p_branch1;
       if (!last_branch) {
          // Out to Branch 2 Fully Connected Layer -----------------------------------------
          //
@@ -5025,7 +5025,7 @@ void InitLPBranchModel8(bool restore)
          l = 23 + lo;
          // Branch backprop percent ------------------------------------------- |
          // Currently no backprop from other branches ................   v      v
-         p_branch1 = make_shared<DAGBranchObj>(l, CMap[b], CMap[b + 3], false, 0.1);
+         p_branch1 = make_shared<DAGBranch>(l, CMap[b], CMap[b + 3], false, 0.1);
          LayerList.push_back(p_branch1);
          //
          //-----------------------------------------------------------------------
@@ -5035,7 +5035,7 @@ void InitLPBranchModel8(bool restore)
       //
       if (n > 0) {
          l = 22 + lo;
-         LayerList.push_back(make_shared<DAGJoinObj>(l, CMap[b - 1], CMap[b]));
+         LayerList.push_back(make_shared<DAGJoin>(l, CMap[b - 1], CMap[b]));
       }
       //
       //----------------------------------------------------------------------- 
@@ -5523,7 +5523,7 @@ void InitLPBranchModel9(bool restore)
    //
    int len_out_branch_1 = len_out;
    // This branch will be paired with Test1.
-   shared_ptr<DAGBranchObj> p_branch1 = make_shared<DAGBranchObj>(l, pContext2, pContext3, false);
+   shared_ptr<DAGBranch> p_branch1 = make_shared<DAGBranch>(l, pContext2, pContext3, false);
    LayerList.push_back(p_branch1);
    l++;
    //
@@ -5633,7 +5633,7 @@ void InitLPBranchModel9(bool restore)
    // Join Fully Connected Layer -----------------------------------------
    //
    len_out += len_out_branch_1;
-   LayerList.push_back(make_shared<DAGJoinObj>(l, pContext3, pContext5));
+   LayerList.push_back(make_shared<DAGJoin>(l, pContext3, pContext5));
    l++;
    //
    //----------------------------------------------------------------------- 
@@ -5641,7 +5641,7 @@ void InitLPBranchModel9(bool restore)
    //
    int len_out_branch_2 = len_out;
    // This branch will be paired with Test2.
-   shared_ptr<DAGBranchObj> p_branch2 = make_shared<DAGBranchObj>(l, pContext5, pContext6, false);
+   shared_ptr<DAGBranch> p_branch2 = make_shared<DAGBranch>(l, pContext5, pContext6, false);
    LayerList.push_back(p_branch2);
    l++;
    //
@@ -5746,7 +5746,7 @@ void InitLPBranchModel9(bool restore)
    // Join Fully Connected Layer -----------------------------------------
    //
    len_out += len_out_branch_2;
-   LayerList.push_back(make_shared<DAGJoinObj>(l, pContext6, pContext8));
+   LayerList.push_back(make_shared<DAGJoin>(l, pContext6, pContext8));
    l++;
    //
    //----------------------------------------------------------------------- 
@@ -5754,7 +5754,7 @@ void InitLPBranchModel9(bool restore)
    //
    int len_out_branch_3 = len_out;
    // This branch will be paired with Test2.
-   shared_ptr<DAGBranchObj> p_branch3 = make_shared<DAGBranchObj>(l, pContext8, pContext9, false);
+   shared_ptr<DAGBranch> p_branch3 = make_shared<DAGBranch>(l, pContext8, pContext9, false);
    LayerList.push_back(p_branch3);
    l++;
    //
@@ -5860,7 +5860,7 @@ void InitLPBranchModel9(bool restore)
    // Join Fully Connected Layer -----------------------------------------
    //
    len_out += len_out_branch_3;
-   LayerList.push_back(make_shared<DAGJoinObj>(l, pContext9, pContext11));
+   LayerList.push_back(make_shared<DAGJoin>(l, pContext9, pContext11));
    l++;
    //
    //----------------------------------------------------------------------- 
@@ -5868,7 +5868,7 @@ void InitLPBranchModel9(bool restore)
    //
    int len_out_branch_4 = len_out;
    // This branch will be paired with Test4.
-   shared_ptr<DAGBranchObj> p_branch4 = make_shared<DAGBranchObj>(l, pContext11, pContext12 , false);
+   shared_ptr<DAGBranch> p_branch4 = make_shared<DAGBranch>(l, pContext11, pContext12 , false);
    LayerList.push_back(p_branch4);
    l++;
    //
@@ -5973,7 +5973,7 @@ void InitLPBranchModel9(bool restore)
    // Join Fully Connected Layer -----------------------------------------
    //
    len_out += len_out_branch_4;
-   LayerList.push_back(make_shared<DAGJoinObj>(l, pContext12, pContext14));
+   LayerList.push_back(make_shared<DAGJoin>(l, pContext12, pContext14));
    l++;
    //
    //----------------------------------------------------------------------- 
@@ -5981,7 +5981,7 @@ void InitLPBranchModel9(bool restore)
    //
    //int len_out_branch_5 = len_out;
    // This branch will be paired with Test4.
-   //shared_ptr<DAGBranchObj> p_branch5 = make_shared<DAGBranchObj>(l, pContext14, pContext, false);
+   //shared_ptr<DAGBranch> p_branch5 = make_shared<DAGBranch>(l, pContext14, pContext, false);
    //LayerList.push_back(p_branch5);
    //l++;
    //
@@ -6140,7 +6140,7 @@ void InitLPBranchModel9A(bool restore)
    //
    int len_out_branch_1 = len_out;
    // This branch will be paired with Test1.
-   shared_ptr<DAGBranchObj> p_branch1 = make_shared<DAGBranchObj>(l, pContext2, pContext3, false);
+   shared_ptr<DAGBranch> p_branch1 = make_shared<DAGBranch>(l, pContext2, pContext3, false);
    LayerList.push_back(p_branch1);
    l++;
    //
@@ -6245,7 +6245,7 @@ void InitLPBranchModel9A(bool restore)
    // Join Fully Connected Layer -----------------------------------------
    //
    len_out += len_out_branch_1;
-   LayerList.push_back(make_shared<DAGJoinObj>(l, pContext3, pContext5));
+   LayerList.push_back(make_shared<DAGJoin>(l, pContext3, pContext5));
    l++;
    //
    //----------------------------------------------------------------------- 
@@ -6253,7 +6253,7 @@ void InitLPBranchModel9A(bool restore)
    //
    int len_out_branch_2 = len_out;
    // This branch will be paired with Test2.
-   shared_ptr<DAGBranchObj> p_branch2 = make_shared<DAGBranchObj>(l, pContext5, pContext6, false);
+   shared_ptr<DAGBranch> p_branch2 = make_shared<DAGBranch>(l, pContext5, pContext6, false);
    LayerList.push_back(p_branch2);
    l++;
    //
@@ -6353,7 +6353,7 @@ void InitLPBranchModel9A(bool restore)
    // Join Fully Connected Layer -----------------------------------------
    //
    len_out += len_out_branch_2;
-   LayerList.push_back(make_shared<DAGJoinObj>(l, pContext6, pContext8));
+   LayerList.push_back(make_shared<DAGJoin>(l, pContext6, pContext8));
    l++;
    //
    //----------------------------------------------------------------------- 
@@ -6361,7 +6361,7 @@ void InitLPBranchModel9A(bool restore)
    //
    int len_out_branch_3 = len_out;
    // This branch will be paired with Test2.
-   shared_ptr<DAGBranchObj> p_branch3 = make_shared<DAGBranchObj>(l, pContext8, pContext9, false);
+   shared_ptr<DAGBranch> p_branch3 = make_shared<DAGBranch>(l, pContext8, pContext9, false);
    LayerList.push_back(p_branch3);
    l++;
    //
@@ -6462,7 +6462,7 @@ void InitLPBranchModel9A(bool restore)
    // Join Fully Connected Layer -----------------------------------------
    //
    len_out += len_out_branch_3;
-   LayerList.push_back(make_shared<DAGJoinObj>(l, pContext9, pContext11));
+   LayerList.push_back(make_shared<DAGJoin>(l, pContext9, pContext11));
    l++;
    //
    //----------------------------------------------------------------------- 
@@ -6470,7 +6470,7 @@ void InitLPBranchModel9A(bool restore)
    //
    int len_out_branch_4 = len_out;
    // This branch will be paired with Test4.
-   shared_ptr<DAGBranchObj> p_branch4 = make_shared<DAGBranchObj>(l, pContext11, pContext12, false);
+   shared_ptr<DAGBranch> p_branch4 = make_shared<DAGBranch>(l, pContext11, pContext12, false);
    LayerList.push_back(p_branch4);
    l++;
    //
@@ -6582,7 +6582,7 @@ void InitLPBranchModel9A(bool restore)
    // Join Fully Connected Layer -----------------------------------------
    //
    len_out += len_out_branch_4;
-   LayerList.push_back(make_shared<DAGJoinObj>(l, pContext12, pContext14));
+   LayerList.push_back(make_shared<DAGJoin>(l, pContext12, pContext14));
    l++;
    //
    //----------------------------------------------------------------------- 
@@ -6590,7 +6590,7 @@ void InitLPBranchModel9A(bool restore)
    //
    //int len_out_branch_5 = len_out;
    // This branch will be paired with Test4.
-   //shared_ptr<DAGBranchObj> p_branch5 = make_shared<DAGBranchObj>(l, pContext14, pContext, false);
+   //shared_ptr<DAGBranch> p_branch5 = make_shared<DAGBranch>(l, pContext14, pContext, false);
    //LayerList.push_back(p_branch5);
    //l++;
    //
