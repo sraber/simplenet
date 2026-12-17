@@ -33,6 +33,7 @@ const double branch_pass_threshold = 0.6;
 #include <iomanip>
 #include <MNISTReader.h>
 #include <Layer.h>
+#include <DAG.h>
 #include "FilterLayer.h"
 #include <SpacialTransformer.h>
 #include <CyclicVectorTransformer.h>
@@ -241,20 +242,6 @@ public:
    }
 };
 
-class DAGContext
-{
-public:
-   ColVector v;
-   RowVector g;
-   vector_of_matrix m;
-   DAGContext() : m(1) {}
-   void Reset() {
-      m.resize(1);
-      v.resize(0);
-      g.resize(0);
-   }
-};
-
 class ErrorContext
 {
    const int BSize = 1000;
@@ -352,165 +339,7 @@ public:
    ExitContext() : stop(false){}
 };
 
-class iDAGObj {
-public:
-   virtual ~iDAGObj() = 0;
-   virtual void Eval() = 0;
-   virtual void BackProp() = 0;
-   virtual void Update(double eta) = 0;
-   virtual void Save(shared_ptr<iPutWeights> _pOut) = 0;
-   virtual void StashWeights() = 0;
-   virtual void ApplyStash() = 0;
-   virtual  int GetID() = 0;
-};
-inline iDAGObj::~iDAGObj() {}
-
-class DAGConvoLayerObj : public iDAGObj
-{
-public:
-   unsigned int ID;
-   shared_ptr<iConvoLayer> pLayer;
-   //shared_ptr<CovNetContext> pContext;
-   DAGContext& Context;
-
-   //DAGConvoLayerObj(unsigned int id, shared_ptr<iConvoLayer> _pLayer, shared_ptr<CovNetContext> _pContext) :
-   DAGConvoLayerObj(unsigned int id, shared_ptr<iConvoLayer> _pLayer, DAGContext& _pContext) :
-      ID(id),
-      pLayer(std::move(_pLayer)),
-      Context(_pContext)
-   {}
-
-   // iDAGObj implementation
-   void Eval() {
-      Context.m = pLayer->Eval(Context.m);
-   }
-   void BackProp() {
-      Context.m = pLayer->BackProp(Context.m);
-   }
-   void Update(double eta) { pLayer->Update(eta); }
-   void Save(shared_ptr<iPutWeights> _pOut) { pLayer->Save(_pOut); }
-   void StashWeights() {
-      auto ist = dynamic_pointer_cast<iStash>(pLayer);
-      if (ist) { ist->StashWeights(); }
-   }
-   void ApplyStash() {
-      auto ist = dynamic_pointer_cast<iStash>(pLayer);
-      if (ist) { ist->ApplyStash(); }
-   }
-   int GetID() { return ID; }
-   //--------------------------------------
-};
-
-class DAGFlattenObj : public iDAGObj
-{
-   shared_ptr<iConvoLayer> pLayer;
-   DAGContext& Context;
-   //shared_ptr<NetContext> pLayerContext; 
-public:
-   unsigned int ID;
-   //DAGFlattenObj(unsigned int id, shared_ptr<iConvoLayer> _pLayer, shared_ptr<CovNetContext> _pContext1, shared_ptr<NetContext> _pContext2) :
-   DAGFlattenObj(unsigned int id, shared_ptr<iConvoLayer> _pLayer, DAGContext& _pContext1 ) :
-      ID(id),
-      pLayer(std::move(_pLayer)),
-      Context(_pContext1)
-      //pLayerContext(_pContext2)
-   {}
-   void Eval() {
-      Context.v = pLayer->Eval(Context.m)[0].col(0);
-   }
-   void BackProp() {
-      vector_of_matrix t(1);
-      t[0] = Context.g;
-      // REVIEW: Note here that I am trying to use the VOM of the forward
-      //         pass for the backward pass as well.
-      Context.m = pLayer->BackProp(t);
-   }
-   void Update(double eta) { pLayer->Update(eta); }
-   void Save(shared_ptr<iPutWeights> _pOut) { pLayer->Save(_pOut); }
-   void StashWeights() {}
-   void ApplyStash() {}
-   int GetID() { return ID; }
-};
-
-class DAGLayerObj : public iDAGObj
-{
-   shared_ptr<iLayer> pLayer;
-   DAGContext& Context;
-public:
-   unsigned int ID;
-   DAGLayerObj(unsigned int id, shared_ptr<iLayer> _pLayer, DAGContext& _pContext) :
-      ID(id),
-      pLayer( std::move(_pLayer) ),
-      Context( _pContext)
-   {}
-   void Eval() {
-      Context.v = pLayer->Eval(Context.v);
-   }
-   void BackProp() {
-      Context.g = pLayer->BackProp(Context.g);
-   }
-   void Update(double eta) { pLayer->Update(eta); }
-   void Save(shared_ptr<iPutWeights> _pOut) { pLayer->Save(_pOut); }
-   void StashWeights() {
-      auto ist = dynamic_pointer_cast<iStash>(pLayer);
-      if (ist) { ist->StashWeights(); }
-   }
-   void ApplyStash() {
-      auto ist = dynamic_pointer_cast<iStash>(pLayer);
-      if (ist) { ist->ApplyStash(); }
-   }
-   int GetID() { return ID; }
-};
-
-// REVIEW: Maybe make something called a stash object or context.  It holds a reference to the
-//         input data.  Then make a CopyStash object.  This DAG object can be place right after
-//         an exit test so the copy to context only happens if needed.
-
-class DAGConvoContextCopyObj : public iDAGObj
-{
-   DAGContext& Context1;
-   DAGContext& Context2;
-public:
-   unsigned int ID;
-   DAGConvoContextCopyObj(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2) :
-      ID(id),
-      Context1(_pContext1),
-      Context2(_pContext2)
-   {}
-   void Eval() {
-      Context2.m = Context1.m;
-   }
-   void BackProp() {}
-   void Update(double eta) { }
-   void Save(shared_ptr<iPutWeights> _pOut) {}
-   void StashWeights() {}
-   void ApplyStash() {}
-   int GetID() { return ID; }
-};
-
-class DAGContextCopyObj : public iDAGObj
-{
-   DAGContext& Context1;
-   DAGContext& Context2;
-public:
-   unsigned int ID;
-   DAGContextCopyObj(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2) :
-      ID(id),
-      Context1(_pContext1),
-      Context2(_pContext2)
-   {}
-   void Eval() {
-      Context2.v = Context1.v;
-   }
-   void BackProp() {}
-   void Update(double eta) { }
-   void Save(shared_ptr<iPutWeights> _pOut) {}
-   void StashWeights() {}
-   void ApplyStash() {}
-   int GetID() { return ID; }
-};
-
-class DAGBranchObj : public iDAGObj
+class DAGBranchObj : public iDAG
 {
    friend class DAGExitTest;
    DAGContext& Context1;
@@ -542,7 +371,7 @@ public:
    int GetID() { return ID; }
 };
 
-class DAGJoinObj : public iDAGObj
+class DAGJoinObj : public iDAG
 {
    DAGContext& Context1;
    DAGContext& Context2;
@@ -578,74 +407,7 @@ public:
    int GetID() { return ID; }
 };
 
-class DAGAddObj : public iDAGObj
-{
-   DAGContext& Context1;
-   DAGContext& Context2;
-public:
-   unsigned int ID;
-   // Note: The contexts are assigned at creation time.  They can't be accessed until
-   //       Eval is called.
-   DAGAddObj(unsigned int id, DAGContext& _pContext1, DAGContext& _pContext2) :
-      ID(id),
-      Context1(_pContext1),
-      Context2(_pContext2)
-   {}
-   void Eval() {
-      assert( static_cast<int>(Context1.v.size()) == static_cast<int>(Context2.v.size()) );
-      Context2.v += Context1.v;
-   }
-   void BackProp() {
-      assert(static_cast<int>(Context1.g.size()) == static_cast<int>(Context2.g.size()));
-      Context2.g /= 2.0;
-      Context1.g = Context2.g;
-   }
-   void Update(double eta) { }
-   void Save(shared_ptr<iPutWeights> _pOut) {}
-   void StashWeights() {}
-   void ApplyStash() {}
-   int GetID() { return ID; }
-};
-
-class DAGCompAvg : public iDAGObj
-{
-   DAGContext& Context1;
-   DAGContext& ContextAvg;
-   static unsigned int N;
-public:
-   unsigned int ID;
-   // Note: The contexts are assigned at creation time.  They can't be accessed until
-   //       Eval is called.
-   DAGCompAvg(unsigned int id, DAGContext& _pContext1, DAGContext& _pContextAvg) :
-      ID(id),
-      Context1(_pContext1),
-      ContextAvg(_pContextAvg)
-   {}
-   void Eval() {
-      N++;
-      int s = static_cast<int>(Context1.v.size());
-      runtime_assert( s == static_cast<int>(ContextAvg.v.size()));
-      double a = 1.0 / (double)(N);
-      double b = 1.0 - a;
-      //for (int i = 0; i < s; i++) {
-      //   pContextAvg->v[i] = a * pContext1->v[i] + b * pContextAvg->v[i];
-      //}
-         
-      ContextAvg.v = a * Context1.v + b * ContextAvg.v;
-   }
-   void BackProp() {
-      N = 0;
-      Context1.g = ContextAvg.g;
-   }
-   void Update(double eta) { }
-   void Save(shared_ptr<iPutWeights> _pOut) {}
-   void StashWeights() {}
-   void ApplyStash() {}
-   int GetID() { return ID; }
-};
-unsigned int DAGCompAvg::N;
-
-class DAGAvgFilterGrad : public iDAGObj
+class DAGAvgFilterGrad : public iDAG
 {
    DAGContext& Context1;
    DAGContext& ContextAvg;
@@ -706,31 +468,6 @@ public:
    int GetID() { return ID; }
 };
 
-class DAGLambdaLayer : public iDAGObj
-{
-   std::function<void()> EvalLambda;
-   std::function<void()> BackPropLambda;
-public:
-   unsigned int ID;
-   DAGLambdaLayer(unsigned int id, std::function<void()> eval_lambda, std::function<void()> bd_lambda ) :
-      ID(id),
-      EvalLambda(eval_lambda),
-      BackPropLambda(bd_lambda)
-   {}
-
-   void Eval() {
-      EvalLambda();
-   }
-   void BackProp() {
-      BackPropLambda();
-   }
-   void Update(double eta) { }
-   void Save(shared_ptr<iPutWeights> _pOut) {}
-   void StashWeights() {}
-   void ApplyStash() {}
-   int GetID() { return ID; }
-};
-
 typedef std::function<std::pair<double, bool>(const ColVector& x, const ColVector& label)> DAGErrorLayerEvalLambda;
 
 DAGErrorLayerEvalLambda DAGErrorLayerClassifierLambda = [](const ColVector& x, const ColVector& y) {
@@ -750,7 +487,7 @@ DAGErrorLayerEvalLambda DAGErrorLayerClassifierLambda = [](const ColVector& x, c
 };
 
 
-class DAGErrorLayer : public iDAGObj
+class DAGErrorStatsLayer : public iDAG
 {
    shared_ptr<iLossLayer> pLossLayer;
    ErrorContext& errContext;
@@ -770,7 +507,7 @@ class DAGErrorLayer : public iDAGObj
    }
 public:
    unsigned int ID;
-   DAGErrorLayer(unsigned int id, shared_ptr<iLossLayer> _pLayer, DAGContext& _pContext, ErrorContext& _pEContext, DAGErrorLayerEvalLambda _lambda = DAGErrorLayerClassifierLambda) :
+   DAGErrorStatsLayer(unsigned int id, shared_ptr<iLossLayer> _pLayer, DAGContext& _pContext, ErrorContext& _pEContext, DAGErrorLayerEvalLambda _lambda = DAGErrorLayerClassifierLambda) :
       ID(id),
       pLossLayer(std::move(_pLayer)),
       errContext(_pEContext),
@@ -795,7 +532,7 @@ public:
 };
 
 // REVIEW: This class only works with classifiers.
-class DAGExitTest : public iDAGObj
+class DAGExitTest : public iDAG
 {
    ErrorContext& Error;
    shared_ptr<ExitContext> pExit;
@@ -858,7 +595,7 @@ public:
    int GetID() { return ID; }
 };
 
-class DAGSpacialTransformGridLayer : public iDAGObj
+class DAGSpacialTransformGridLayer : public iDAG
 {
    shared_ptr<SpacialTransformer> pTransformer;
    shared_ptr<CovNetContext> pCovNetContext;
@@ -911,7 +648,7 @@ public:
    int GetID() { return ID; }
 };
 
-class DAGSpacialTransformSampleLayer : public iDAGObj
+class DAGSpacialTransformSampleLayer : public iDAG
 {
    shared_ptr<SpacialTransformer> pTransformer;
    shared_ptr<CovNetContext> pCovNetContext;
@@ -950,7 +687,7 @@ public:
    int GetID() { return ID; }
 };
 
-class DAGCyclicTransformLayer : public iDAGObj
+class DAGCyclicTransformLayer : public iDAG
 {
    shared_ptr<CyclicVectorTransformer> pTransformer;
    DAGContext& InOutNC;
@@ -977,7 +714,7 @@ public:
    int GetID() { return ID; }
 };
 
-class DAGSpacialTransformLayer : public iDAGObj
+class DAGSpacialTransformLayer : public iDAG
 {
    shared_ptr<iSampler> pSampler;
    shared_ptr<iGrid> pGrid;
@@ -1018,7 +755,7 @@ public:
    int GetID() { return ID; }
 };
 
-typedef vector< shared_ptr<iDAGObj> > layer_list;
+typedef vector< shared_ptr<iDAG> > layer_list;
 layer_list LayerList;
 
 std::map<int, DAGContext> CMap;
@@ -1322,7 +1059,7 @@ void InitLeNet5AModel(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
    }
 
    //---------------------------------------------------------------
@@ -1339,7 +1076,7 @@ void InitLeNet5AModel(bool restore)
       l = 2;
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
       //pl->SetEvalPostActivationCallBack(MCB);
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
    }
    //---------------------------------------------------------------
 
@@ -1358,7 +1095,7 @@ void InitLeNet5AModel(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
    }
    //---------------------------------------------------------------
    //
@@ -1372,7 +1109,7 @@ void InitLeNet5AModel(bool restore)
    assert(!(size_in.cols % size_out.cols));
    {
       l = 4;
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>( make_shared<poolAvg2D>(size_in, chn_in, size_out) ), CMap[1]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>( make_shared<poolAvg2D>(size_in, chn_in, size_out) ), CMap[1]));
    }
    //---------------------------------------------------------------      
 
@@ -1391,7 +1128,7 @@ void InitLeNet5AModel(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
    }
    //---------------------------------------------------------------
 
@@ -1405,7 +1142,7 @@ void InitLeNet5AModel(bool restore)
    {
       l = 6;
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1] ));
+      LayerList.push_back(make_shared<DAGFlatten>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1] ));
    }
    //---------------------------------------------------------------      
 
@@ -1423,7 +1160,7 @@ void InitLeNet5AModel(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[1]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[1]));
    }
 
    //---------------------------------------------------------------      
@@ -1440,7 +1177,7 @@ void InitLeNet5AModel(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[1]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[1]));
    }
 
    //---------------------------------------------------------------      
@@ -1450,9 +1187,9 @@ void InitLeNet5AModel(bool restore)
    {
       l = 9;
       shared_ptr<LossCrossEntropy> pl = make_shared<LossCrossEntropy>(len_out, 1);
-      // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+      // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
       EMap.emplace(0, 0);
-      LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[1], EMap[0]));
+      LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[1], EMap[0]));
    }
    l++;
 
@@ -1488,13 +1225,13 @@ void InitLeNet5BModel(bool restore)
    //!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!1
 // Copy Start Context -----------------------------------------
 //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContextStart, pContext1));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContextStart, pContext1));
    l++;
    //
    //-----------------------------------------------------------------------
    // Copy Input Layer -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContextStart, pContext4));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContextStart, pContext4));
    l++;
    //
    //-----------------------------------------------------------------------
@@ -1513,7 +1250,7 @@ void InitLeNet5BModel(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -1529,7 +1266,7 @@ void InitLeNet5BModel(bool restore)
    {
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
       //pl->SetEvalPostActivationCallBack(MCB);
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -1548,7 +1285,7 @@ void InitLeNet5BModel(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -1562,7 +1299,7 @@ void InitLeNet5BModel(bool restore)
    assert(!(size_in.rows % size_out.rows));
    assert(!(size_in.cols % size_out.cols));
    {
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(make_shared<poolAvg2D>(size_in, chn_in, size_out)), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(make_shared<poolAvg2D>(size_in, chn_in, size_out)), pContext4));
    }
    l++;
    //---------------------------------------------------------------      
@@ -1581,7 +1318,7 @@ void InitLeNet5BModel(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -1594,7 +1331,7 @@ void InitLeNet5BModel(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4, pContext3));
+      LayerList.push_back(make_shared<DAGFlatten>(l, static_pointer_cast<iConvoLayer>(pl), pContext4, pContext3));
    }
    l++;
    //---------------------------------------------------------------    
@@ -1608,7 +1345,7 @@ void InitLeNet5BModel(bool restore)
          strestore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(0.01, 0.0)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext3));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext3));
    }
    l++;
    //---------------------------------------------------------------  
@@ -1622,7 +1359,7 @@ void InitLeNet5BModel(bool restore)
    //      strestore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
    //      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(0.1, 0.0)),
    //      make_shared<OPTO>());
-   //   LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext3));
+   //   LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext3));
    //}
    //l++;
    //---------------------------------------------------------------  
@@ -1636,7 +1373,7 @@ void InitLeNet5BModel(bool restore)
          strestore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(0.01, 0.0)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext3));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext3));
    }
    l++;
 
@@ -1675,7 +1412,7 @@ void InitLeNet5BModel(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext1));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext1));
    }
    l++;
    //---------------------------------------------------------------
@@ -1691,7 +1428,7 @@ void InitLeNet5BModel(bool restore)
    {
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
       //pl->SetEvalPostActivationCallBack(MCB);
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext1));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext1));
    }
    l++;
    //---------------------------------------------------------------
@@ -1710,7 +1447,7 @@ void InitLeNet5BModel(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext1));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext1));
    }
    l++;
    //---------------------------------------------------------------
@@ -1724,7 +1461,7 @@ void InitLeNet5BModel(bool restore)
    assert(!(size_in.rows % size_out.rows));
    assert(!(size_in.cols % size_out.cols));
    {
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(make_shared<poolAvg2D>(size_in, chn_in, size_out)), pContext1));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(make_shared<poolAvg2D>(size_in, chn_in, size_out)), pContext1));
    }
    l++;
    //---------------------------------------------------------------      
@@ -1743,7 +1480,7 @@ void InitLeNet5BModel(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext1));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext1));
    }
    l++;
    //---------------------------------------------------------------
@@ -1757,7 +1494,7 @@ void InitLeNet5BModel(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext1, pContext2));
+      LayerList.push_back(make_shared<DAGFlatten>(l, static_pointer_cast<iConvoLayer>(pl), pContext1, pContext2));
    }
    l++;
    //---------------------------------------------------------------      
@@ -1775,7 +1512,7 @@ void InitLeNet5BModel(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext2));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext2));
    }
    l++;
    //---------------------------------------------------------------      
@@ -1791,7 +1528,7 @@ void InitLeNet5BModel(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext2));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext2));
    }
    l++;
    //---------------------------------------------------------------      
@@ -1800,8 +1537,8 @@ void InitLeNet5BModel(bool restore)
    // Type: LossCrossEntropy
    {
       shared_ptr<LossCrossEntropy> pl = make_shared<LossCrossEntropy>(len_out, 1);
-      // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
-      LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), pContext2, gpError1));
+      // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+      LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), pContext2, gpError1));
    }
    l++;
 
@@ -1830,7 +1567,7 @@ void LocalizerInitLeNet5B(bool restore)
 
    // Copy Input Layer -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContextStart, pContext4));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContextStart, pContext4));
    l++;
    //
    //-----------------------------------------------------------------------
@@ -1849,7 +1586,7 @@ void LocalizerInitLeNet5B(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -1865,7 +1602,7 @@ void LocalizerInitLeNet5B(bool restore)
    {
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
       //pl->SetEvalPostActivationCallBack(MCB);
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -1884,7 +1621,7 @@ void LocalizerInitLeNet5B(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -1898,7 +1635,7 @@ void LocalizerInitLeNet5B(bool restore)
    assert(!(size_in.rows % size_out.rows));
    assert(!(size_in.cols % size_out.cols));
    {
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(make_shared<poolAvg2D>(size_in, chn_in, size_out)), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(make_shared<poolAvg2D>(size_in, chn_in, size_out)), pContext4));
    }
    l++;
    //---------------------------------------------------------------      
@@ -1917,7 +1654,7 @@ void LocalizerInitLeNet5B(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -1930,7 +1667,7 @@ void LocalizerInitLeNet5B(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4, pContext3));
+      LayerList.push_back(make_shared<DAGFlatten>(l, static_pointer_cast<iConvoLayer>(pl), pContext4, pContext3));
    }
    l++;
    //---------------------------------------------------------------    
@@ -1944,7 +1681,7 @@ void LocalizerInitLeNet5B(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(0.01, 0.0)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext3));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext3));
    }
    l++;
    //---------------------------------------------------------------  
@@ -1958,7 +1695,7 @@ void LocalizerInitLeNet5B(bool restore)
    //      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
    //      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(0.1, 0.0)),
    //      make_shared<OPTO>());
-   //   LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext3));
+   //   LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext3));
    //}
    //l++;
    //---------------------------------------------------------------  
@@ -1972,14 +1709,14 @@ void LocalizerInitLeNet5B(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(0.01, 0.0)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext3));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext3));
    }
    l++;
 
 
    // Transformer Error Layer ---------------------------------------
    // Type: L2
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossL2>(len_out, 1), pContext3, gpError1));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossL2>(len_out, 1), pContext3, gpError1));
    //-----------------------------------------------------------------
 
 
@@ -2011,7 +1748,7 @@ void LocalizerInitLeNet5B1(bool restore)
 
    // Copy Input Layer -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContextStart, pContext4));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContextStart, pContext4));
    l++;
    //
    //-----------------------------------------------------------------------
@@ -2030,7 +1767,7 @@ void LocalizerInitLeNet5B1(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -2050,7 +1787,7 @@ void LocalizerInitLeNet5B1(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -2070,7 +1807,7 @@ void LocalizerInitLeNet5B1(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Xavier, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -2083,7 +1820,7 @@ void LocalizerInitLeNet5B1(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext4, pContext3));
+      LayerList.push_back(make_shared<DAGFlatten>(l, static_pointer_cast<iConvoLayer>(pl), pContext4, pContext3));
    }
    l++;
    //---------------------------------------------------------------    
@@ -2097,7 +1834,7 @@ void LocalizerInitLeNet5B1(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(0.01, 0.0)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext3));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext3));
    }
    l++;
    //---------------------------------------------------------------  
@@ -2111,7 +1848,7 @@ void LocalizerInitLeNet5B1(bool restore)
    //      restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
    //      dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(0.1, 0.0)),
    //      make_shared<OPTO>());
-   //   LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext3));
+   //   LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext3));
    //}
    //l++;
    //---------------------------------------------------------------  
@@ -2125,14 +1862,14 @@ void LocalizerInitLeNet5B1(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(0.01, 0.0)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext3));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext3));
    }
    l++;
 
 
    // Transformer Error Layer ---------------------------------------
    // Type: L2
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossL2>(len_out, 1), pContext3, gpError1));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossL2>(len_out, 1), pContext3, gpError1));
    //-----------------------------------------------------------------
 
 
@@ -2179,7 +1916,7 @@ void InitLPBranchModel1(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1] ));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1] ));
    }
    l++;
    //---------------------------------------------------------------
@@ -2198,7 +1935,7 @@ void InitLPBranchModel1(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[1] ));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[1] ));
    }
    l++;
    //---------------------------------------------------------------
@@ -2210,7 +1947,7 @@ void InitLPBranchModel1(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1] ));
+      LayerList.push_back(make_shared<DAGFlatten>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1] ));
    }
    l++;
    //---------------------------------------------------------------      
@@ -2227,7 +1964,7 @@ void InitLPBranchModel1(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[1] ));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[1] ));
    }
    l++;
    //---------------------------------------------------------------  
@@ -2243,7 +1980,7 @@ void InitLPBranchModel1(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
       //pl->SetBackpropCallBack(MCB1);
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[1] ));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[1] ));
    }
    l++;
    //---------------------------------------------------------------      
@@ -2253,7 +1990,7 @@ void InitLPBranchModel1(bool restore)
       //shared_ptr<LossCrossEntropy> pl = make_shared<LossCrossEntropy>(len_out, 1);
       shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
       EMap.emplace(1, 1);
-      LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[1], EMap[1]));
+      LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[1], EMap[1]));
    }
    l++;
 }
@@ -2295,7 +2032,7 @@ void InitLPBranchModel1S(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
    }
    //---------------------------------------------------------------
    // Pooling Layer ----------------------------------------------
@@ -2313,7 +2050,7 @@ void InitLPBranchModel1S(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[1]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[1]));
    }
    //---------------------------------------------------------------
    // Flattening Layer --------------------------------------------
@@ -2325,13 +2062,13 @@ void InitLPBranchModel1S(bool restore)
    l = 3;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, static_pointer_cast<iConvoLayer>(pl), CMap[1]));
    }
    //---------------------------------------------------------------    
       // Copy Context2 to Spectrum Context -----------------------------------------
       //
    l = 4;
-   LayerList.push_back(make_shared<DAGContextCopyObj>(l, CMap[1], CMap[2]));
+   LayerList.push_back(make_shared<DAGContextCopy>(l, CMap[1], CMap[2]));
    //l++;
    //
    //-----------------------------------------------------------------------
@@ -2343,7 +2080,7 @@ void InitLPBranchModel1S(bool restore)
    {
       l = 5;
       shared_ptr<SpectrumOutputLayer> pl = make_shared<SpectrumOutputLayer>(len_in_branch_t, len_out_branch_t);
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[2]));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[2]));
    }
    //---------------------------------------------------------------    
    // Join Fully Connected Layer -----------------------------------------
@@ -2367,7 +2104,7 @@ void InitLPBranchModel1S(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[1]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[1]));
    }
    //---------------------------------------------------------------  
 
@@ -2383,7 +2120,7 @@ void InitLPBranchModel1S(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
       //pl->SetBackpropCallBack(MCB1);
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[1]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[1]));
    }
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
@@ -2393,7 +2130,7 @@ void InitLPBranchModel1S(bool restore)
       //shared_ptr<LossCrossEntropy> pl = make_shared<LossCrossEntropy>(len_out, 1);
       shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
       EMap.emplace(1, 1);
-      LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[1], EMap[1]));
+      LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[1], EMap[1]));
    }
 }
 
@@ -2444,7 +2181,7 @@ void InitLPBranchModel1T(bool restore)
    // Copy Start Context -----------------------------------------
    //
    l = 1;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[2]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[2]));
    //
    //-----------------------------------------------------------------------
    // 
@@ -2453,7 +2190,7 @@ void InitLPBranchModel1T(bool restore)
    // Copy Start Context -----------------------------------------
    //
    l = 20;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[200]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[200]));
    //
    //-----------------------------------------------------------------------
 
@@ -2474,18 +2211,18 @@ void InitLPBranchModel1T(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
    }
    //---------------------------------------------------------------
 
    // Centroid Layer --------------------------------------------
    // Type: Centroid
-   // Note: Uses DAGFlattenObj.
+   // Note: Uses DAGFlatten.
    size_ct_in = size_ct_out;
    {
       l = 22;
       shared_ptr<Centroid> pl = make_shared<Centroid>(size_ct_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[200]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[200]));
    }
    //-----------------------------------------------------------------
 
@@ -2523,7 +2260,7 @@ void InitLPBranchModel1T(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[2]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[2]));
    }
    //---------------------------------------------------------------
    // Pooling Layer ----------------------------------------------
@@ -2542,7 +2279,7 @@ void InitLPBranchModel1T(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[2]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[2]));
    }
    //---------------------------------------------------------------
    // Flattening Layer --------------------------------------------
@@ -2556,7 +2293,7 @@ void InitLPBranchModel1T(bool restore)
    {
       l = 4;
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[2]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[2]));
    }
    //-----------------------------------------------------------------
    //           Transformer Layers
@@ -2566,7 +2303,7 @@ void InitLPBranchModel1T(bool restore)
       // Copy Context2 to Spectrum Context -----------------------------------------
       //
       l = 9;
-      LayerList.push_back(make_shared<DAGContextCopyObj>(l, CMap[2], CMap[3]));
+      LayerList.push_back(make_shared<DAGContextCopy>(l, CMap[2], CMap[3]));
       //
       //-----------------------------------------------------------------------
 
@@ -2578,7 +2315,7 @@ void InitLPBranchModel1T(bool restore)
       {
          l = 10;
          shared_ptr<SpectrumOutputLayer> pl = make_shared<SpectrumOutputLayer>(len_in_branch_t, len_out_branch_t );
-         LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[3]));
+         LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[3]));
       }
       //---------------------------------------------------------------    
       // Branch to Transform Layer -----------------------------------------
@@ -2617,7 +2354,7 @@ void InitLPBranchModel1T(bool restore)
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
          pl->SetEvalPreActivationCallBack(MCB2);
-         LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[3]));
+         LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[3]));
       }
       //l++;
       //---------------------------------------------------------------  
@@ -2632,7 +2369,7 @@ void InitLPBranchModel1T(bool restore)
             lrestore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[3]));
+         LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[3]));
       }
       //l++;
       //---------------------------------------------------------------  
@@ -2647,7 +2384,7 @@ void InitLPBranchModel1T(bool restore)
             lrestore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[3]));
+         LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[3]));
       }
       //l++;
       //---------------------------------------------------------------  
@@ -2665,7 +2402,7 @@ void InitLPBranchModel1T(bool restore)
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
          pl->SetEvalPreActivationCallBack(MCB2);
-         LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[3]));
+         LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[3]));
       }
       //---------------------------------------------------------------  
       // Fully Connected Layer ---------------------------------------
@@ -2679,7 +2416,7 @@ void InitLPBranchModel1T(bool restore)
             lrestore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[3]));
+         LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[3]));
       }
       //---------------------------------------------------------------  
 
@@ -2700,7 +2437,7 @@ void InitLPBranchModel1T(bool restore)
 
          //pl->SetBackpropCallBack(MCB1);
 
-         LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[3]));
+         LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[3]));
       }
       //l++;
       // -----------------------------------------------------------------
@@ -2712,7 +2449,7 @@ void InitLPBranchModel1T(bool restore)
          l = 17;
          shared_ptr<LossL2X> pl = make_shared<LossL2X>(len_out, 1);
          EMap.emplace(1, 1);
-         LayerList.push_back(make_shared<DAGErrorLayer>(l, pl, CMap[3], EMap[1]));
+         LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, pl, CMap[3], EMap[1]));
       }
 #endif
       //---------------------------------------------------------------------
@@ -2735,7 +2472,7 @@ void InitLPBranchModel1T(bool restore)
       // NOTE: This is just to put this model in line with others that use an average rotation which
       //       is stored in C0 by convention.
       l = 0;
-      LayerList.push_back(make_shared<DAGContextCopyObj>(l, CMap[3], CMap[0]));
+      LayerList.push_back(make_shared<DAGContextCopy>(l, CMap[3], CMap[0]));
       //
       //-----------------------------------------------------------------------
 
@@ -2753,7 +2490,7 @@ void InitLPBranchModel1T(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[2]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[2]));
    }
    //l++;
    //---------------------------------------------------------------  
@@ -2768,7 +2505,7 @@ void InitLPBranchModel1T(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[2]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[2]));
    }
    //l++;
    //---------------------------------------------------------------      
@@ -2778,7 +2515,7 @@ void InitLPBranchModel1T(bool restore)
       l = 8;
       shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
       EMap.emplace(1, 1);
-      LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[2], EMap[1]));
+      LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[2], EMap[1]));
    }
    //l++;
 #endif
@@ -2820,7 +2557,7 @@ void InitLPBranchModel2T(bool restore)
    // Copy Start Context -----------------------------------------
    //
    l = 1;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[2]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[2]));
    //
    //-----------------------------------------------------------------------
 
@@ -2842,7 +2579,7 @@ void InitLPBranchModel2T(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[2]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[2]));
    }
    //---------------------------------------------------------------
    // Pooling Layer ----------------------------------------------
@@ -2861,7 +2598,7 @@ void InitLPBranchModel2T(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[2]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[2]));
    }
    //---------------------------------------------------------------
    // Flattening Layer --------------------------------------------
@@ -2875,7 +2612,7 @@ void InitLPBranchModel2T(bool restore)
    {
       l = 4;
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[2]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[2]));
    }
    //-----------------------------------------------------------------
    //           Transformer Layers
@@ -2885,7 +2622,7 @@ void InitLPBranchModel2T(bool restore)
       // Copy Context2 to Spectrum Context -----------------------------------------
       //
    l = 9;
-   LayerList.push_back(make_shared<DAGContextCopyObj>(l, CMap[2], CMap[3]));
+   LayerList.push_back(make_shared<DAGContextCopy>(l, CMap[2], CMap[3]));
    //
    //-----------------------------------------------------------------------
 
@@ -2897,7 +2634,7 @@ void InitLPBranchModel2T(bool restore)
    {
       l = 10;
       shared_ptr<SpectrumOutputLayer> pl = make_shared<SpectrumOutputLayer>(len_in_branch_t, len_out_branch_t);
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[3]));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[3]));
    }
    //---------------------------------------------------------------    
    // Branch to Transform Layer -----------------------------------------
@@ -2936,7 +2673,7 @@ void InitLPBranchModel2T(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
       pl->SetEvalPreActivationCallBack(MCB2);
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[3]));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[3]));
    }
    //---------------------------------------------------------------  
    // Fully Connected Layer ---------------------------------------
@@ -2950,7 +2687,7 @@ void InitLPBranchModel2T(bool restore)
          lrestore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[3]));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[3]));
    }
    //---------------------------------------------------------------  
 
@@ -2970,7 +2707,7 @@ void InitLPBranchModel2T(bool restore)
 
       //pl->SetBackpropCallBack(MCB1);
 
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[3]));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[3]));
    }
    // -----------------------------------------------------------------
 #ifndef TRAIN_END_TO_END
@@ -2979,8 +2716,8 @@ void InitLPBranchModel2T(bool restore)
    {
       l = 17;
       shared_ptr<LossL2X> pl = make_shared<LossL2X>(len_out, 1);
-      // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
-      LayerList.push_back(make_shared<DAGErrorLayer>(l, pl, CMap[3], EMap[0]));
+      // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+      LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, pl, CMap[3], EMap[0]));
    }
    //---------------------------------------------------------------------
 #endif
@@ -3030,7 +2767,7 @@ void InitLPBranchModel2T(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[2]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[2]));
    }
    //l++;
    //---------------------------------------------------------------  
@@ -3045,7 +2782,7 @@ void InitLPBranchModel2T(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[2]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[2]));
    }
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
@@ -3053,8 +2790,8 @@ void InitLPBranchModel2T(bool restore)
    {
       l = 8;
       shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
-      // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
-      LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[2], EMap[0]));
+      // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+      LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[2], EMap[0]));
    }
 
    //---------------------------------------------------------------      
@@ -3074,7 +2811,7 @@ void InitLPBranchModel2T(bool restore)
    //
    // NOTE: Start branch 2 at ID = 30 to give room to add to branch 1.
    l = 30;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[7]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[7]));
    //
    //-----------------------------------------------------------------------
 
@@ -3095,7 +2832,7 @@ void InitLPBranchModel2T(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[7]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[7]));
    }
    //---------------------------------------------------------------
    // Pooling Layer ----------------------------------------------
@@ -3114,7 +2851,7 @@ void InitLPBranchModel2T(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[7]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[7]));
    }
    //---------------------------------------------------------------
    // Flattening Layer --------------------------------------------
@@ -3128,7 +2865,7 @@ void InitLPBranchModel2T(bool restore)
    {
       l = 33;
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[7]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[7]));
    }
    //-----------------------------------------------------------------
    //           Transformer Layers
@@ -3137,7 +2874,7 @@ void InitLPBranchModel2T(bool restore)
    // Copy to Spectrum Context -----------------------------------------
    //
    l = 38;
-   LayerList.push_back(make_shared<DAGContextCopyObj>(l, CMap[7], CMap[8]));
+   LayerList.push_back(make_shared<DAGContextCopy>(l, CMap[7], CMap[8]));
    //
    //-----------------------------------------------------------------------
 
@@ -3149,7 +2886,7 @@ void InitLPBranchModel2T(bool restore)
    {
       l = 39;
       shared_ptr<SpectrumOutputLayer> pl = make_shared<SpectrumOutputLayer>(len_in_branch_t, len_out_branch_t);
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[8]));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[8]));
    }
    //---------------------------------------------------------------    
    // Branch to Transform Layer -----------------------------------------
@@ -3182,7 +2919,7 @@ void InitLPBranchModel2T(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
       pl->SetEvalPreActivationCallBack(MCB2);
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[8]));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[8]));
    }
    //---------------------------------------------------------------  
    // Fully Connected Layer ---------------------------------------
@@ -3196,7 +2933,7 @@ void InitLPBranchModel2T(bool restore)
          lrestore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[8]));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[8]));
    }
    //---------------------------------------------------------------  
 
@@ -3216,7 +2953,7 @@ void InitLPBranchModel2T(bool restore)
 
       //pl->SetBackpropCallBack(MCB1);
 
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[8]));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[8]));
    }
    // -----------------------------------------------------------------
    // ------ Vector Composite -----------------------------------------
@@ -3264,7 +3001,7 @@ void InitLPBranchModel2T(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[7]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[7]));
    }
    //l++;
    //---------------------------------------------------------------  
@@ -3287,7 +3024,7 @@ void InitLPBranchModel2T(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[7]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[7]));
    }
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
@@ -3295,8 +3032,8 @@ void InitLPBranchModel2T(bool restore)
    {
       l = 38;
       shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
-      // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
-      LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[7], EMap[1]));
+      // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+      LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[7], EMap[1]));
    }
 
 }
@@ -3341,7 +3078,7 @@ void InitLPBranchModel3T(bool restore)
          // Copy Start Context -----------------------------------------
          //
          l = 1 + lo;
-         LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[b]));
          //
          //-----------------------------------------------------------------------
       }
@@ -3364,7 +3101,7 @@ void InitLPBranchModel3T(bool restore)
          pl->SetConvolutionParameters(FilterLayer2D::FFT, true, false);
          //pl->SetBackpropCallBack(MCB);
 
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------
       // Pooling Layer ----------------------------------------------
@@ -3383,7 +3120,7 @@ void InitLPBranchModel3T(bool restore)
 #else
          shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[b]));
       }
       //---------------------------------------------------------------
       // Flattening Layer --------------------------------------------
@@ -3397,7 +3134,7 @@ void InitLPBranchModel3T(bool restore)
       {
          l = 4 + lo;
          shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-         LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[b]));
       }
       //-----------------------------------------------------------------
       //           Transformer Layers
@@ -3407,7 +3144,7 @@ void InitLPBranchModel3T(bool restore)
       // Copy Context2 to Spectrum Context -----------------------------------------
       //
       l = 9 + lo;
-      LayerList.push_back(make_shared<DAGContextCopyObj>(l, CMap[b], CMap[b + 1]));
+      LayerList.push_back(make_shared<DAGContextCopy>(l, CMap[b], CMap[b + 1]));
       //
       //-----------------------------------------------------------------------
 
@@ -3419,7 +3156,7 @@ void InitLPBranchModel3T(bool restore)
       {
          l = 10 + lo;
          shared_ptr<SpectrumOutputLayer> pl = make_shared<SpectrumOutputLayer>(len_in_branch_t, len_out_branch_t);
-         LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[b + 1]));
+         LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[b + 1]));
       }
       //---------------------------------------------------------------    
       // Branch to Transform Layer -----------------------------------------
@@ -3452,7 +3189,7 @@ void InitLPBranchModel3T(bool restore)
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
          //pl->SetEvalPreActivationCallBack(MCB2);
-         LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[b + 1]));
+         LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[b + 1]));
       }
       //---------------------------------------------------------------  
       // Fully Connected Layer ---------------------------------------
@@ -3466,7 +3203,7 @@ void InitLPBranchModel3T(bool restore)
             lrestore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[b + 1]));
+         LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[b + 1]));
       }
       //---------------------------------------------------------------  
 
@@ -3486,7 +3223,7 @@ void InitLPBranchModel3T(bool restore)
 
          //pl->SetBackpropCallBack(MCB1);
 
-         LayerList.push_back(make_shared<DAGLayerObj>(l, pl, CMap[b + 1]));
+         LayerList.push_back(make_shared<DAGLayer>(l, pl, CMap[b + 1]));
       }
       // -----------------------------------------------------------------
 
@@ -3549,7 +3286,7 @@ void InitLPBranchModel3T(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------  
 
@@ -3563,7 +3300,7 @@ void InitLPBranchModel3T(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------      
       // Error Layer ---------------------------------------
@@ -3571,8 +3308,8 @@ void InitLPBranchModel3T(bool restore)
       {
          l = 8 + lo;
          shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
-         // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
-         LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
+         // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+         LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
       }
 
       //---------------------------------------------------------------      
@@ -3596,13 +3333,13 @@ void InitLPBranchModel3T(bool restore)
    // Copy Start Context -----------------------------------------
    //
    int l = 200;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[200]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[200]));
    //
    //-----------------------------------------------------------------------
    // Copy Start Context -----------------------------------------
    //
    l = 201;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[2]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[2]));
    //
    //-----------------------------------------------------------------------
 
@@ -3623,18 +3360,18 @@ void InitLPBranchModel3T(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
    }
    //---------------------------------------------------------------
 
    // Centroid Layer --------------------------------------------
    // Type: Centroid
-   // Note: Uses DAGFlattenObj.
+   // Note: Uses DAGFlatten.
    size_ct_in = size_ct_out;
    {
       l = 203;
       shared_ptr<Centroid> pl = make_shared<Centroid>(size_ct_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[200]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[200]));
    }
    //-----------------------------------------------------------------
 
@@ -3657,7 +3394,7 @@ void InitLPBranchModel3T(bool restore)
    // Update the Start Context to Log Polar.  This is what the branches start with. -----------------------------------------
    //
    l = 205;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[2], CMap[1]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[2], CMap[1]));
    //
    //-----------------------------------------------------------------------
 
@@ -3714,7 +3451,7 @@ void InitLPBranchModel4(bool restore)
          // Copy Start Context -----------------------------------------
          //
          l = 1 + lo;
-         LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[b]));
          //
          //-----------------------------------------------------------------------
       }
@@ -3737,7 +3474,7 @@ void InitLPBranchModel4(bool restore)
          pl->SetConvolutionParameters(FilterLayer2D::FFT, true, false);
          //pl->SetBackpropCallBack(MCB);
 
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------
       // Pooling Layer ----------------------------------------------
@@ -3756,7 +3493,7 @@ void InitLPBranchModel4(bool restore)
 #else
          shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[b]));
       }
       //---------------------------------------------------------------
       // Flattening Layer --------------------------------------------
@@ -3770,7 +3507,7 @@ void InitLPBranchModel4(bool restore)
       {
          l = 4 + lo;
          shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-         LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[b]));
       }
  
       // Join Fully Connected Layer -----------------------------------------
@@ -3807,7 +3544,7 @@ void InitLPBranchModel4(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------  
 
@@ -3821,7 +3558,7 @@ void InitLPBranchModel4(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------      
       // Error Layer ---------------------------------------
@@ -3829,8 +3566,8 @@ void InitLPBranchModel4(bool restore)
       {
          l = 8 + lo;
          shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
-         // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
-         LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
+         // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+         LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
       }
 
       //---------------------------------------------------------------      
@@ -3857,13 +3594,13 @@ void InitLPBranchModel4(bool restore)
    // Copy Start Context -----------------------------------------
    //
    int l = 200;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[200]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[200]));
    //
    //-----------------------------------------------------------------------
    // Copy Start Context -----------------------------------------
    //
    l = 201;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[2]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[2]));
    //
    //-----------------------------------------------------------------------
 
@@ -3884,18 +3621,18 @@ void InitLPBranchModel4(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
    }
    //---------------------------------------------------------------
 
    // Centroid Layer --------------------------------------------
    // Type: Centroid
-   // Note: Uses DAGFlattenObj.
+   // Note: Uses DAGFlatten.
    size_ct_in = size_ct_out;
    {
       l = 203;
       shared_ptr<Centroid> pl = make_shared<Centroid>(size_ct_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[200]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[200]));
    }
    //-----------------------------------------------------------------
 
@@ -3918,7 +3655,7 @@ void InitLPBranchModel4(bool restore)
    // Update the Start Context to Log Polar.  This is what the branches start with. -----------------------------------------
    //
    l = 205;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[2], CMap[1]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[2], CMap[1]));
    //
    //-----------------------------------------------------------------------
 
@@ -3974,7 +3711,7 @@ void InitLPBranchModel5(bool restore)
          // Copy Start Context -----------------------------------------
          //
          l = 1 + lo;
-         LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[b]));
          //
          //-----------------------------------------------------------------------
       }
@@ -3997,7 +3734,7 @@ void InitLPBranchModel5(bool restore)
          pl->SetConvolutionParameters(FilterLayer2D::FFT, true, false);
          //pl->SetBackpropCallBack(MCB);
 
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------
       // Pooling Layer ----------------------------------------------
@@ -4016,7 +3753,7 @@ void InitLPBranchModel5(bool restore)
 #else
          shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[b]));
       }
       //---------------------------------------------------------------
       // Flattening Layer --------------------------------------------
@@ -4030,14 +3767,14 @@ void InitLPBranchModel5(bool restore)
       {
          l = 4 + lo;
          shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-         LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[b]));
       }
 
       // Sum Fully Connected Layer -----------------------------------------
       //
       if (n > 0) {
          l = 22 + lo;
-         LayerList.push_back(make_shared<DAGAddObj>(l, CMap[b - 1], CMap[b]));
+         LayerList.push_back(make_shared<DAGAdd>(l, CMap[b - 1], CMap[b]));
       }
       //
       //----------------------------------------------------------------------- 
@@ -4073,7 +3810,7 @@ void InitLPBranchModel5(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------  
 
@@ -4087,7 +3824,7 @@ void InitLPBranchModel5(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------      
       // Error Layer ---------------------------------------
@@ -4095,8 +3832,8 @@ void InitLPBranchModel5(bool restore)
       {
          l = 8 + lo;
          shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
-         // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
-         LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
+         // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+         LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
       }
 
       //---------------------------------------------------------------      
@@ -4123,13 +3860,13 @@ void InitLPBranchModel5(bool restore)
    // Copy Start Context -----------------------------------------
    //
    int l = 200;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[200]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[200]));
    //
    //-----------------------------------------------------------------------
    // Copy Start Context -----------------------------------------
    //
    l = 201;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[2]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[2]));
    //
    //-----------------------------------------------------------------------
 
@@ -4150,18 +3887,18 @@ void InitLPBranchModel5(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
    }
    //---------------------------------------------------------------
 
    // Centroid Layer --------------------------------------------
    // Type: Centroid
-   // Note: Uses DAGFlattenObj.
+   // Note: Uses DAGFlatten.
    size_ct_in = size_ct_out;
    {
       l = 203;
       shared_ptr<Centroid> pl = make_shared<Centroid>(size_ct_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[200]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[200]));
    }
    //-----------------------------------------------------------------
 
@@ -4184,7 +3921,7 @@ void InitLPBranchModel5(bool restore)
    // Update the Start Context to Log Polar.  This is what the branches start with. -----------------------------------------
    //
    l = 205;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[2], CMap[1]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[2], CMap[1]));
    //
    //-----------------------------------------------------------------------
 
@@ -4242,7 +3979,7 @@ void InitLPBranchModel6(bool restore)
          // Copy Start Context -----------------------------------------
          //
          l = 1 + lo;
-         LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[b]));
          //
          //-----------------------------------------------------------------------
       }
@@ -4276,7 +4013,7 @@ void InitLPBranchModel6(bool restore)
          pl->SetConvolutionParameters(FilterLayer2D::FFT, true, false);
          //pl->SetBackpropCallBack(MCB);
 
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------
       // Pooling Layer ----------------------------------------------
@@ -4295,7 +4032,7 @@ void InitLPBranchModel6(bool restore)
 #else
          shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[b]));
       }
       //---------------------------------------------------------------
       // Flattening Layer --------------------------------------------
@@ -4309,7 +4046,7 @@ void InitLPBranchModel6(bool restore)
       {
          l = 4 + lo;
          shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-         LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[b]));
       }
 
       // Join Fully Connected Layer -----------------------------------------
@@ -4347,7 +4084,7 @@ void InitLPBranchModel6(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------  
       /*
@@ -4361,7 +4098,7 @@ void InitLPBranchModel6(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
 
       if (n > 1) {
@@ -4374,7 +4111,7 @@ void InitLPBranchModel6(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
 
       if (n > 2) {
@@ -4387,7 +4124,7 @@ void InitLPBranchModel6(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
 
       if (n > 3) {
@@ -4400,7 +4137,7 @@ void InitLPBranchModel6(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       */
       // Fully Connected Layer ---------------------------------------
@@ -4413,7 +4150,7 @@ void InitLPBranchModel6(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------      
       // Error Layer ---------------------------------------
@@ -4421,8 +4158,8 @@ void InitLPBranchModel6(bool restore)
       {
          l = 16 + lo;
          shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
-         // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
-         LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
+         // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+         LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
       }
 
       //---------------------------------------------------------------      
@@ -4459,13 +4196,13 @@ void InitLPBranchModel6(bool restore)
    // Copy Start Context -----------------------------------------
    //
    int l = 200;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[200]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[200]));
    //
    //-----------------------------------------------------------------------
    // Copy Start Context -----------------------------------------
    //
    l = 201;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[201]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[201]));
    //
    //-----------------------------------------------------------------------
 
@@ -4486,18 +4223,18 @@ void InitLPBranchModel6(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
    }
    //---------------------------------------------------------------
 
    // Centroid Layer --------------------------------------------
    // Type: Centroid
-   // Note: Uses DAGFlattenObj.
+   // Note: Uses DAGFlatten.
    size_ct_in = size_ct_out;
    {
       l = 203;
       shared_ptr<Centroid> pl = make_shared<Centroid>(size_ct_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[200]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[200]));
    }
    //-----------------------------------------------------------------
 
@@ -4520,7 +4257,7 @@ void InitLPBranchModel6(bool restore)
    // Update the Start Context to Log Polar.  This is what the branches start with. -----------------------------------------
    //
    l = 205;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[201], CMap[1]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[201], CMap[1]));
    //
    //-----------------------------------------------------------------------
 
@@ -4586,7 +4323,7 @@ void InitLPBranchModel6A(bool restore)
       // Copy Start Context -----------------------------------------
       //
       l = 1 + lo;
-      LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[b]));
+      LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[b]));
       //
       //-----------------------------------------------------------------------
 
@@ -4616,7 +4353,7 @@ void InitLPBranchModel6A(bool restore)
          pl->SetConvolutionParameters(FilterLayer2D::FFT, true, false);
          //pl->SetBackpropCallBack(MCB);
 
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------
       // Pooling Layer ----------------------------------------------
@@ -4635,7 +4372,7 @@ void InitLPBranchModel6A(bool restore)
 #else
          shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[b]));
       }
       //---------------------------------------------------------------
       // Flattening Layer --------------------------------------------
@@ -4649,7 +4386,7 @@ void InitLPBranchModel6A(bool restore)
       {
          l = 4 + lo;
          shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-         LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[b]));
       }
 
       // Join Fully Connected Layer -----------------------------------------
@@ -4687,7 +4424,7 @@ void InitLPBranchModel6A(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------  
       /*
@@ -4701,7 +4438,7 @@ void InitLPBranchModel6A(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       */
       /*
@@ -4715,7 +4452,7 @@ void InitLPBranchModel6A(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
 
       if (n > 2) {
@@ -4728,7 +4465,7 @@ void InitLPBranchModel6A(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
 
       if (n > 3) {
@@ -4741,7 +4478,7 @@ void InitLPBranchModel6A(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       */
       // Fully Connected Layer ---------------------------------------
@@ -4754,7 +4491,7 @@ void InitLPBranchModel6A(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------      
       // Error Layer ---------------------------------------
@@ -4762,8 +4499,8 @@ void InitLPBranchModel6A(bool restore)
       {
          l = 16 + lo;
          shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
-         // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
-         LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
+         // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+         LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
       }
 
       //---------------------------------------------------------------      
@@ -4797,13 +4534,13 @@ void InitLPBranchModel6A(bool restore)
    // Copy Start Context -----------------------------------------
    //
    int l = 200;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[200]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[200]));
    //
    //-----------------------------------------------------------------------
    // Copy Start Context -----------------------------------------
    //
    l = 201;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[201]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[201]));
    //
    //-----------------------------------------------------------------------
 
@@ -4824,18 +4561,18 @@ void InitLPBranchModel6A(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
    }
    //---------------------------------------------------------------
 
    // Centroid Layer --------------------------------------------
    // Type: Centroid
-   // Note: Uses DAGFlattenObj.
+   // Note: Uses DAGFlatten.
    size_ct_in = size_ct_out;
    {
       l = 203;
       shared_ptr<Centroid> pl = make_shared<Centroid>(size_ct_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[200]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[200]));
    }
    //-----------------------------------------------------------------
 
@@ -4858,7 +4595,7 @@ void InitLPBranchModel6A(bool restore)
    // Update the Start Context to Log Polar.  This is what the branches start with. -----------------------------------------
    //
    l = 205;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[201], CMap[1]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[201], CMap[1]));
    //
    //-----------------------------------------------------------------------
 
@@ -4924,7 +4661,7 @@ void InitLPBranchModel7A(bool restore)
       // Copy Start Context -----------------------------------------
       //
       l = 1 + lo;
-      LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[b]));
+      LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[b]));
       //
       //-----------------------------------------------------------------------
 
@@ -4954,7 +4691,7 @@ void InitLPBranchModel7A(bool restore)
          pl->SetConvolutionParameters(FilterLayer2D::FFT, true, false);
          //pl->SetBackpropCallBack(MCB);
 
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------
       // Pooling Layer ----------------------------------------------
@@ -4973,7 +4710,7 @@ void InitLPBranchModel7A(bool restore)
 #else
          shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[b]));
       }
       //---------------------------------------------------------------
       // Flattening Layer --------------------------------------------
@@ -4987,7 +4724,7 @@ void InitLPBranchModel7A(bool restore)
       {
          l = 4 + lo;
          shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-         LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[b]));
       }
 
       // Join Fully Connected Layer -----------------------------------------
@@ -5013,7 +4750,7 @@ void InitLPBranchModel7A(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
 
       // Fully Connected Layer ---------------------------------------
@@ -5026,7 +4763,7 @@ void InitLPBranchModel7A(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------      
       //--------- Branch Layer -------------------------------------------------------------------------
@@ -5050,8 +4787,8 @@ void InitLPBranchModel7A(bool restore)
       {
          l = 16 + lo;
          shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
-         // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
-         LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
+         // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+         LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
       }
 
       //---------------------------------------------------------------      
@@ -5085,13 +4822,13 @@ void InitLPBranchModel7A(bool restore)
    // Copy Start Context -----------------------------------------
    //
    int l = 200;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[200]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[200]));
    //
    //-----------------------------------------------------------------------
    // Copy Start Context -----------------------------------------
    //
    l = 201;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[201]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[201]));
    //
    //-----------------------------------------------------------------------
 
@@ -5112,18 +4849,18 @@ void InitLPBranchModel7A(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
    }
    //---------------------------------------------------------------
 
    // Centroid Layer --------------------------------------------
    // Type: Centroid
-   // Note: Uses DAGFlattenObj.
+   // Note: Uses DAGFlatten.
    size_ct_in = size_ct_out;
    {
       l = 203;
       shared_ptr<Centroid> pl = make_shared<Centroid>(size_ct_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[200]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[200]));
    }
    //-----------------------------------------------------------------
 
@@ -5146,7 +4883,7 @@ void InitLPBranchModel7A(bool restore)
    // Update the Start Context to Log Polar.  This is what the branches start with. -----------------------------------------
    //
    l = 205;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[201], CMap[1]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[201], CMap[1]));
    //
    //-----------------------------------------------------------------------
 
@@ -5212,7 +4949,7 @@ void InitLPBranchModel8(bool restore)
       // Copy Start Context -----------------------------------------
       //
       l = 1 + lo;
-      LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[b]));
+      LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[b]));
       //
       //-----------------------------------------------------------------------
 
@@ -5242,7 +4979,7 @@ void InitLPBranchModel8(bool restore)
          pl->SetConvolutionParameters(FilterLayer2D::FFT, true, false);
          //pl->SetBackpropCallBack(MCB);
 
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------
       // Pooling Layer ----------------------------------------------
@@ -5261,7 +4998,7 @@ void InitLPBranchModel8(bool restore)
 #else
          shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-         LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[b]));
       }
       //---------------------------------------------------------------
       // Flattening Layer --------------------------------------------
@@ -5275,7 +5012,7 @@ void InitLPBranchModel8(bool restore)
       {
          l = 4 + lo;
          shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-         LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[b]));
+         LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[b]));
       }
 
       //--------- setup the fully connected network -------------------------------------------------------------------------
@@ -5314,7 +5051,7 @@ void InitLPBranchModel8(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------  
 
@@ -5328,7 +5065,7 @@ void InitLPBranchModel8(bool restore)
             restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
             dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
             make_shared<OPTO>());
-         LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+         LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
       }
       //---------------------------------------------------------------      
       // Error Layer ---------------------------------------
@@ -5336,8 +5073,8 @@ void InitLPBranchModel8(bool restore)
       {
          l = 16 + lo;
          shared_ptr<LossCrossEntropyEx> pl = make_shared<LossCrossEntropyEx>(len_out, 1);
-         // DAGErrorLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
-         LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
+         // DAGErrorStatsLayer(shared_ptr<iLossLayer> _pLayer, shared_ptr<NetContext> _pContext, shared_ptr<ErrorContext> _pEContext) 
+         LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[n]));
       }
 
       //---------------------------------------------------------------      
@@ -5371,13 +5108,13 @@ void InitLPBranchModel8(bool restore)
    // Copy Start Context -----------------------------------------
    //
    int l = 200;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[200]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[200]));
    //
    //-----------------------------------------------------------------------
    // Copy Start Context -----------------------------------------
    //
    l = 201;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[201]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[201]));
    //
    //-----------------------------------------------------------------------
 
@@ -5398,18 +5135,18 @@ void InitLPBranchModel8(bool restore)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
    }
    //---------------------------------------------------------------
 
    // Centroid Layer --------------------------------------------
    // Type: Centroid
-   // Note: Uses DAGFlattenObj.
+   // Note: Uses DAGFlatten.
    size_ct_in = size_ct_out;
    {
       l = 203;
       shared_ptr<Centroid> pl = make_shared<Centroid>(size_ct_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[200]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[200]));
    }
    //-----------------------------------------------------------------
 
@@ -5432,7 +5169,7 @@ void InitLPBranchModel8(bool restore)
    // Update the Start Context to Log Polar.  This is what the branches start with. -----------------------------------------
    //
    l = 205;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[201], CMap[1]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[201], CMap[1]));
    //
    //-----------------------------------------------------------------------
 
@@ -5493,13 +5230,13 @@ void InitCharacterEmbedding(bool restore, int number)
    // Copy Start Context -----------------------------------------
    //
    int l = 200;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[200]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[200]));
    //
    //-----------------------------------------------------------------------
    // Copy Start Context -----------------------------------------
    //
    l = 201;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[201]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[201]));
    //
    //-----------------------------------------------------------------------
 
@@ -5520,18 +5257,18 @@ void InitCharacterEmbedding(bool restore, int number)
 
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[200]));
    }
    //---------------------------------------------------------------
 
    // Centroid Layer --------------------------------------------
    // Type: Centroid
-   // Note: Uses DAGFlattenObj.
+   // Note: Uses DAGFlatten.
    size_ct_in = size_ct_out;
    {
       l = 203;
       shared_ptr<Centroid> pl = make_shared<Centroid>(size_ct_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[200]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[200]));
    }
    //-----------------------------------------------------------------
 
@@ -5554,7 +5291,7 @@ void InitCharacterEmbedding(bool restore, int number)
    // Update the Start Context to Log Polar.  This is what the branches start with. -----------------------------------------
    //
    l = 205;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[201], CMap[1]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[201], CMap[1]));
    //
    //-----------------------------------------------------------------------
 
@@ -5577,7 +5314,7 @@ void InitCharacterEmbedding(bool restore, int number)
    // Copy Start Context -----------------------------------------
    //
    l = 1 + lo;
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, CMap[1], CMap[b]));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, CMap[1], CMap[b]));
    //
    //-----------------------------------------------------------------------
 
@@ -5607,7 +5344,7 @@ void InitCharacterEmbedding(bool restore, int number)
       pl->SetConvolutionParameters(FilterLayer2D::FFT, true, false);
       //pl->SetBackpropCallBack(MCB);
 
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, static_pointer_cast<iConvoLayer>(pl), CMap[b]));
    }
    //---------------------------------------------------------------
    // Pooling Layer ----------------------------------------------
@@ -5626,7 +5363,7 @@ void InitCharacterEmbedding(bool restore, int number)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, CMap[b]));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, CMap[b]));
    }
    //---------------------------------------------------------------
    // Flattening Layer --------------------------------------------
@@ -5640,7 +5377,7 @@ void InitCharacterEmbedding(bool restore, int number)
    {
       l = 4 + lo;
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, CMap[b]));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, CMap[b]));
    }
 
    // Fully Connected Layer ---------------------------------------
@@ -5655,7 +5392,7 @@ void InitCharacterEmbedding(bool restore, int number)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
    }
 
    // Fully Connected Layer ---------------------------------------
@@ -5668,7 +5405,7 @@ void InitCharacterEmbedding(bool restore, int number)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), CMap[b]));
    }
    //---------------------------------------------------------------      
 
@@ -5678,7 +5415,7 @@ void InitCharacterEmbedding(bool restore, int number)
       typedef LossL2 LT;
       l = 16 + lo;
       shared_ptr<LT> pl = make_shared<LT>(len_out, 1);
-      LayerList.push_back(make_shared<DAGErrorLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[0], 
+      LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, static_pointer_cast<iLossLayer>(pl), CMap[b], EMap[0], 
          [](const ColVector& x, const ColVector& y) {
             runtime_assert(x.size() == 1);
             bool correct = (x[0] * y[0]) > 0.0 ? true : false;
@@ -5721,7 +5458,7 @@ void InitLPBranchModel9(bool restore)
 
    // Copy Start Context -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContextStart, pContext1));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContextStart, pContext1));
    l++;
    //
    //-----------------------------------------------------------------------
@@ -5746,7 +5483,7 @@ void InitLPBranchModel9(bool restore)
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
 
       //pl->SetEvalPreActivationCallBack(MCB);
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext1));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext1));
    }
    l++;
    //---------------------------------------------------------------
@@ -5762,7 +5499,7 @@ void InitLPBranchModel9(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext1));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext1));
    }
    l++;
    //---------------------------------------------------------------
@@ -5775,7 +5512,7 @@ void InitLPBranchModel9(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext1, pContext2));
+      LayerList.push_back(make_shared<DAGFlatten>(l, static_pointer_cast<iConvoLayer>(pl), pContext1, pContext2));
    }
    l++;
    //---------------------------------------------------------------      
@@ -5801,7 +5538,7 @@ void InitLPBranchModel9(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext2));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext2));
    }
    l++;
    //---------------------------------------------------------------  
@@ -5815,13 +5552,13 @@ void InitLPBranchModel9(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext2));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext2));
    }
    l++;
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
    // Type: LossCrossEntropy
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext2, gpError1));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext2, gpError1));
    l++;
    //---------------------------------------------------------------      
    // Branch Test Layer (Test 1) -----------------------------------------
@@ -5839,7 +5576,7 @@ void InitLPBranchModel9(bool restore)
    //              Branch 2
    // Copy Start Context -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContextStart, pContext4));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContextStart, pContext4));
    l++;
    //
    //-----------------------------------------------------------------------
@@ -5859,7 +5596,7 @@ void InitLPBranchModel9(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -5875,7 +5612,7 @@ void InitLPBranchModel9(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -5888,7 +5625,7 @@ void InitLPBranchModel9(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, pContext4, pContext5));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, pContext4, pContext5));
    }
    l++;
    //---------------------------------------------------------------  
@@ -5920,7 +5657,7 @@ void InitLPBranchModel9(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext5));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext5));
    }
    l++;
    //---------------------------------------------------------------  
@@ -5934,13 +5671,13 @@ void InitLPBranchModel9(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext5));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext5));
    }
    l++;
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
    // Type: LossCrossEntropy
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext5, gpError2));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext5, gpError2));
    l++;
    // Branch Test Layer (Test 2) -----------------------------------------
    //
@@ -5953,7 +5690,7 @@ void InitLPBranchModel9(bool restore)
    //              Branch 3
    // Copy Start Context -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContextStart, pContext7));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContextStart, pContext7));
    l++;
    //
    //-----------------------------------------------------------------------
@@ -5973,7 +5710,7 @@ void InitLPBranchModel9(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext7));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext7));
    }
    l++;
    //---------------------------------------------------------------
@@ -5989,7 +5726,7 @@ void InitLPBranchModel9(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext7));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext7));
    }
    l++;
    //---------------------------------------------------------------
@@ -6001,7 +5738,7 @@ void InitLPBranchModel9(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, pContext7, pContext8));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, pContext7, pContext8));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6033,7 +5770,7 @@ void InitLPBranchModel9(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext8));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext8));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6047,13 +5784,13 @@ void InitLPBranchModel9(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext8));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext8));
    }
    l++;
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
    // Type: LossCrossEntropy
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext8, gpError3));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext8, gpError3));
    l++;
    // Branch Test Layer (Test 3) -----------------------------------------
    //
@@ -6066,7 +5803,7 @@ void InitLPBranchModel9(bool restore)
    //              Branch 4
    // Copy Start Context -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContextStart, pContext10));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContextStart, pContext10));
    l++;
    //
    //-----------------------------------------------------------------------
@@ -6086,7 +5823,7 @@ void InitLPBranchModel9(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext10));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext10));
    }
    l++;
    //---------------------------------------------------------------
@@ -6103,7 +5840,7 @@ void InitLPBranchModel9(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext10));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext10));
    }
    l++;
    //---------------------------------------------------------------
@@ -6115,7 +5852,7 @@ void InitLPBranchModel9(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, pContext10, pContext11));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, pContext10, pContext11));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6147,7 +5884,7 @@ void InitLPBranchModel9(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext11));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext11));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6161,13 +5898,13 @@ void InitLPBranchModel9(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext11));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext11));
    }
    l++;
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
    // Type: LossCrossEntropy
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext11, gpError4));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext11, gpError4));
    l++;
    // Branch Test Layer (Test 4) -----------------------------------------
    //
@@ -6179,7 +5916,7 @@ void InitLPBranchModel9(bool restore)
    //              Branch 5
    // Copy Start Context -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContextStart, pContext13));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContextStart, pContext13));
    l++;
    //
    //-----------------------------------------------------------------------
@@ -6199,7 +5936,7 @@ void InitLPBranchModel9(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext13));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext13));
    }
    l++;
    //---------------------------------------------------------------
@@ -6216,7 +5953,7 @@ void InitLPBranchModel9(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext13));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext13));
    }
    l++;
    //---------------------------------------------------------------
@@ -6228,7 +5965,7 @@ void InitLPBranchModel9(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, pContext13, pContext14));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, pContext13, pContext14));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6260,7 +5997,7 @@ void InitLPBranchModel9(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext14));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext14));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6274,13 +6011,13 @@ void InitLPBranchModel9(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext14));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext14));
    }
    l++;
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
    // Type: LossCrossEntropy
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext14, gpError5));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext14, gpError5));
    l++;
    // Branch Test Layer (Test 5) -----------------------------------------
    //
@@ -6313,7 +6050,7 @@ void InitLPBranchModel9A(bool restore)
    // REVIEW: Could redistribute the other copies.  To lazy right now.
    // Copy Start Context -----------------------------------------
 //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContextStart, pContext1));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContextStart, pContext1));
    l++;
    //
    //-----------------------------------------------------------------------
@@ -6321,25 +6058,25 @@ void InitLPBranchModel9A(bool restore)
 
    // Copy Input Layer -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContext1, pContext4));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContext1, pContext4));
    l++;
    //
    //-----------------------------------------------------------------------
    // Copy Input Layer -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContext1, pContext7));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContext1, pContext7));
    l++;
    //
    //-----------------------------------------------------------------------
    // Copy Input Layer -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContext1, pContext10));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContext1, pContext10));
    l++;
    //
    //-----------------------------------------------------------------------
    // Copy Input Layer -----------------------------------------
    //
-   LayerList.push_back(make_shared<DAGConvoContextCopyObj>(l, pContext1, pContext13));
+   LayerList.push_back(make_shared<DAGConvoContextCopy>(l, pContext1, pContext13));
    l++;
    //
    //-----------------------------------------------------------------------
@@ -6363,7 +6100,7 @@ void InitLPBranchModel9A(bool restore)
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
 
       pl->SetEvalPreActivationCallBack(MVCB);
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext1));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext1));
    }
    l++;
    //---------------------------------------------------------------
@@ -6379,7 +6116,7 @@ void InitLPBranchModel9A(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext1));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext1));
    }
    l++;
    //---------------------------------------------------------------
@@ -6392,7 +6129,7 @@ void InitLPBranchModel9A(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, static_pointer_cast<iConvoLayer>(pl), pContext1, pContext2));
+      LayerList.push_back(make_shared<DAGFlatten>(l, static_pointer_cast<iConvoLayer>(pl), pContext1, pContext2));
    }
    l++;
    //---------------------------------------------------------------      
@@ -6418,7 +6155,7 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext2));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext2));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6432,13 +6169,13 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, static_pointer_cast<iLayer>(pl), pContext2));
+      LayerList.push_back(make_shared<DAGLayer>(l, static_pointer_cast<iLayer>(pl), pContext2));
    }
    l++;
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
    // Type: LossCrossEntropy
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext2, gpError1));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext2, gpError1));
    l++;
    //---------------------------------------------------------------      
    // Branch Test Layer (Test 1) -----------------------------------------
@@ -6471,7 +6208,7 @@ void InitLPBranchModel9A(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -6487,7 +6224,7 @@ void InitLPBranchModel9A(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext4));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext4));
    }
    l++;
    //---------------------------------------------------------------
@@ -6500,7 +6237,7 @@ void InitLPBranchModel9A(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, pContext4, pContext5));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, pContext4, pContext5));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6532,7 +6269,7 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext5));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext5));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6546,13 +6283,13 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext5));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext5));
    }
    l++;
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
    // Type: LossCrossEntropy
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext5, gpError2));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext5, gpError2));
    l++;
    // Branch Test Layer (Test 2) -----------------------------------------
    //
@@ -6580,7 +6317,7 @@ void InitLPBranchModel9A(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext7));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext7));
    }
    l++;
    //---------------------------------------------------------------
@@ -6596,7 +6333,7 @@ void InitLPBranchModel9A(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext7));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext7));
    }
    l++;
    //---------------------------------------------------------------
@@ -6608,7 +6345,7 @@ void InitLPBranchModel9A(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, pContext7, pContext8));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, pContext7, pContext8));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6640,7 +6377,7 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext8));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext8));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6654,13 +6391,13 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext8));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext8));
    }
    l++;
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
    // Type: LossCrossEntropy
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext8, gpError3));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext8, gpError3));
    l++;
    // Branch Test Layer (Test 3) -----------------------------------------
    //
@@ -6688,7 +6425,7 @@ void InitLPBranchModel9A(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext10));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext10));
    }
    l++;
    //---------------------------------------------------------------
@@ -6705,7 +6442,7 @@ void InitLPBranchModel9A(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext10));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext10));
    }
    l++;
    //---------------------------------------------------------------
@@ -6717,7 +6454,7 @@ void InitLPBranchModel9A(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, pContext10, pContext11));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, pContext10, pContext11));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6749,7 +6486,7 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext11));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext11));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6762,7 +6499,7 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext11));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext11));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6775,13 +6512,13 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext11));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext11));
    }
    l++;
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
    // Type: LossCrossEntropy
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext11, gpError4));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext11, gpError4));
    l++;
    // Branch Test Layer (Test 4) -----------------------------------------
    //
@@ -6808,7 +6545,7 @@ void InitLPBranchModel9A(bool restore)
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, chn_in)),
          make_shared<OPTO>(),
          true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext13));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext13));
    }
    l++;
    //---------------------------------------------------------------
@@ -6825,7 +6562,7 @@ void InitLPBranchModel9A(bool restore)
 #else
       shared_ptr<poolAvg2D> pl = make_shared<poolAvg2D>(size_in, chn_in, size_out);
 #endif
-      LayerList.push_back(make_shared<DAGConvoLayerObj>(l, pl, pContext13));
+      LayerList.push_back(make_shared<DAGConvoLayer>(l, pl, pContext13));
    }
    l++;
    //---------------------------------------------------------------
@@ -6837,7 +6574,7 @@ void InitLPBranchModel9A(bool restore)
    chn_out = 1;
    {
       shared_ptr<Flatten2D> pl = make_shared<Flatten2D>(size_in, chn_in);
-      LayerList.push_back(make_shared<DAGFlattenObj>(l, pl, pContext13, pContext14));
+      LayerList.push_back(make_shared<DAGFlatten>(l, pl, pContext13, pContext14));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6869,7 +6606,7 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext14));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext14));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6882,7 +6619,7 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext14));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext14));
    }
    l++;
    //---------------------------------------------------------------  
@@ -6895,13 +6632,13 @@ void InitLPBranchModel9A(bool restore)
          restore ? dynamic_pointer_cast<iGetWeights>(make_shared<IOWeightsBinaryFile>(path, model_name + "." + to_string(l))) :
          dynamic_pointer_cast<iGetWeights>(make_shared<IWeightsToNormDist>(IWeightsToNormDist::Kaiming, 1)),
          make_shared<OPTO>());
-      LayerList.push_back(make_shared<DAGLayerObj>(l, pl, pContext14));
+      LayerList.push_back(make_shared<DAGLayer>(l, pl, pContext14));
    }
    l++;
    //---------------------------------------------------------------      
    // Error Layer ---------------------------------------
    // Type: LossCrossEntropy
-   LayerList.push_back(make_shared<DAGErrorLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext14, gpError5));
+   LayerList.push_back(make_shared<DAGErrorStatsLayer>(l, make_shared<LossCrossEntropy>(len_out, 1), pContext14, gpError5));
    l++;
    // Branch Test Layer (Test 5) -----------------------------------------
    //
@@ -9231,7 +8968,7 @@ void FilterTop(unsigned int li, double sig)
 
    // NOTE: This is a blind downcast to FilterLayer2D.  Normally is will resolve to a FilterLayer2D object because
    //       we are working with the top layer.  The assert will make sure the downcast is valid.
-   shared_ptr<DAGConvoLayerObj> idcl = dynamic_pointer_cast<DAGConvoLayerObj>(LayerList[li-1]);
+   shared_ptr<DAGConvoLayer> idcl = dynamic_pointer_cast<DAGConvoLayer>(LayerList[li-1]);
    assert(idcl);
    shared_ptr<FilterLayer2D> ipcl = dynamic_pointer_cast<FilterLayer2D>(idcl->pLayer);
    assert(ipcl);

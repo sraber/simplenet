@@ -173,6 +173,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\CyclicVectorTransformer.h" />
+    <ClInclude Include="..\DAG.h" />
     <ClInclude Include="..\Layer.h" />
     <ClInclude Include="..\SpacialTransformer.h" />
     <ClInclude Include="Centroid.h" />
