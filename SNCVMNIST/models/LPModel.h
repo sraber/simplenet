@@ -15,9 +15,11 @@
 // The numbers are the DAG IDs, which are also the weight file numbers.
 //
 // LP2 and LP3 are the same network with different settings, given to the
-// constructor (see the Register lines in SNCVMNIST.cpp):
-//    LP2: kern_per_chn 2, hidden 16, sigmoid,          softmax callback MCB1
-//    LP3: kern_per_chn 3, hidden 32, leaky ReLU (0.01), no softmax callback
+// constructor (see RegisterModels in SNCVMNIST.cpp):
+//    kern_per_chn      kernels in layer 1
+//    hidden            size of fully connected layer 4
+//    hidden_act        activation of layer 4
+//    softmax_callback  hook MCB1 to the softmax layer
 
 #include "iModelFactory.h"
 #include "callbacks.h"
@@ -89,12 +91,6 @@ public:
                               Weights(restore, path, l, IWeightsToNormDist::Kaiming, chn_in),
                               make_shared<OPTO>(),
                               true); // No bias. true/false  - REVIEW: Should flip the meaning of this switch.
-         if (cfg.type == CorrType::Flat) {
-             pl->SetConvolutionParameters(FilterLayer2D::ConvolutionType::CART, false, false);
-         }
-         else {
-             pl->SetConvolutionParameters(FilterLayer2D::ConvolutionType::FFT, false, true);
-         }
          ApplyConvolution(pl);
          pl->SetBackpropCallBack(MCB);
          // First layer: no need for the gradient with respect to the input.
