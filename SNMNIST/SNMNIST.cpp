@@ -263,7 +263,6 @@ void Train( int nloop, string dataroot, double eta, int load )
       }
 
       for (const auto& lit : LayerList) {
-         double eta = 1.0;
          lit->Update(eta);
       }
       
