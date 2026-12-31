@@ -26,8 +26,7 @@ inline void Normalize(Matrix& m)
    //m.array() /= std;
 }
 
-// NOTE: SmartCor's version does not clear the matrix first, so the points outside of the
-//       cone are whatever was in memory.  The setZero was added here.
+// Cone, 1 at the center falling to 0 at the radius.
 inline void CreateCone(Matrix& m, double ro2, double co2, double radius)
 {
    m.setZero();
