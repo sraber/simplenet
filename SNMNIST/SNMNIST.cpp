@@ -7,6 +7,9 @@
 #include <MNISTReader.h>
 #include <Layer.h>
 #include <chrono>
+// Command line parsing uses CLI11 (CLI11.hpp, header only, at the repo root).
+// Keep it ahead of windows.h, which defines min and max macros.
+#include <CLI11.hpp>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -106,10 +109,12 @@ InitModelFunction InitModel = InitFCModel;
    e = loss->Eval(cv, dl[n].y);\
 }
 
-void TestGradComp()
+// Compare the back-propagated gradient of the first layer weights to a central
+// difference.  step is the change made to each weight.
+void TestGradComp( string dataroot, double step )
 {
-   MNISTReader reader(default_dataroot + "/train/train-images-idx3-ubyte",
-                      default_dataroot + "/train/train-labels-idx1-ubyte");
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+                      dataroot + "/train/train-labels-idx1-ubyte");
 
    InitModel(false);
 
@@ -125,14 +130,13 @@ void TestGradComp()
    for (int r = 0; r < rows; r++) {
       for (int c = 0; c < cols; c++) {
          double f1, f2;
-         double eta = 1.0e-12;
          double w1 = LayerList[0]->W(r, c);
          //----- Eval ------
-         LayerList[0]->W(r, c) = w1 - eta;
+         LayerList[0]->W(r, c) = w1 - step;
          COMPUTE_LOSS
          f1 = e;
 
-         LayerList[0]->W(r, c) = w1 + eta;
+         LayerList[0]->W(r, c) = w1 + step;
          COMPUTE_LOSS
          f2 = e;
 
@@ -151,37 +155,42 @@ void TestGradComp()
          }
          //-------------------------
 
-         double grad = (f2 - f1) / (2.0*eta);
+         double grad = (f2 - f1) / (2.0*step);
          dif(r, c) = abs(grad - grad1);
       } 
    }
 
    cout << "dW Max error: " << dif.maxCoeff() << " Max error percent: " << 100.0 * dif.maxCoeff() / max << endl;
-
-   cout << "enter a key and press Enter" << endl;
-   char c;
-   cin >> c;
 }
 
-void MakeTrendErrorFunction( int r, int c, string fileroot )
+// Sweep one first layer weight, W(r,c), and write the loss and its gradient to
+// <fileroot>.<r>.<c>.f.csv and <fileroot>.<r>.<c>.df.csv
+void MakeTrendErrorFunction( string dataroot, int r, int c, string fileroot )
 {
+   InitModel(false);
+
+   if (r < 0 || r >= LayerList[0]->W.rows() || c < 0 || c >= LayerList[0]->W.cols()) {
+      throw runtime_error("The weight is out of range.  The first layer has " +
+                          to_string(LayerList[0]->W.rows()) + " rows and " +
+                          to_string(LayerList[0]->W.cols()) + " columns.");
+   }
+
    string sr = to_string(r);
    string sc = to_string(c);
    ofstream owf(fileroot + "." + sr + "." + sc + ".f.csv", ios::trunc);
    ofstream odwf(fileroot + "." + sr + "." + sc + ".df.csv", ios::trunc);
 
-   assert(owf.is_open());
-   assert(odwf.is_open());
+   if (!owf.is_open() || !odwf.is_open()) {
+      throw runtime_error("Could not open the trend files: " + fileroot + "." + sr + "." + sc + ".*.csv");
+   }
 
    ColVector w0(1000);
    w0.setLinSpaced( -0.2 , 1.2 );
 
    ColVector f(1000);
    ColVector df(1000);
-   MNISTReader reader(default_dataroot + "/train/train-images-idx3-ubyte",
-                      default_dataroot + "/train/train-labels-idx1-ubyte");
-
-   InitModel(false);
+   MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
+                      dataroot + "/train/train-labels-idx1-ubyte");
 
    double e;
 
@@ -225,12 +234,12 @@ void MakeTrendErrorFunction( int r, int c, string fileroot )
    odwf.close();
 }
 
-void Train( int nloop, string dataroot, double eta, int load )
+void Train( int nloop, string dataroot, double eta, bool load )
 {
    MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
                       dataroot + "/train/train-labels-idx1-ubyte");
 
-   InitModel(load > 0 ? true : false);
+   InitModel(load);
    ErrorOutput err_out(path, model_name);
    ClassifierStats stat_class;
 
@@ -238,7 +247,7 @@ void Train( int nloop, string dataroot, double eta, int load )
    ColVector Y;
    double avg_e = 0.0;
 
-   for (int loop = 1; loop < nloop; loop++) {
+   for (int loop = 1; loop <= nloop; loop++) {
       MNISTReader::MNIST_list dl = reader.read_batch(60);
       auto start = chrono::steady_clock::now();
       for (auto& dli : dl) {
@@ -318,27 +327,54 @@ int main(int argc, char* argv[])
    try{
       string dataroot = default_dataroot;
 
-      //TestGradComp();
-      //MakeTrendErrorFunction(11, 156, path + "/trend");
-      //exit(0);
+      CLI::App app{ "Fully connected network on MNIST." };
+      app.require_subcommand(1);
 
-      if (argc > 1 && string(argv[1]) == "train") {
-         if (argc < 4) {
-            cout << "Not enough parameters.  Parameters: train | batches | eta | read stored coefs (0|1) [optional] | dataroot [optional] | path [optional]" << endl;
-            return 0;
-         }
-         double eta = atof(argv[3]);
-         int load = 0;
-         if (argc > 4) { load = atoi(argv[4]); }
-         if (argc > 5) { dataroot = argv[5]; }
-         if (argc > 6) { path = argv[6]; }
+      // Every value is a named option (no positional arguments), so command lines
+      // document themselves.  These options apply to every command and can go
+      // before or after it.
+      app.add_option("-p,--path", path, "Weights folder")->capture_default_str();
+      app.add_option("-d,--dataroot", dataroot, "MNIST data folder")->capture_default_str();
 
-         Train(atoi(argv[2]), dataroot, eta, load);
+      // train
+      int batches = 0;
+      double eta = 0.0;
+      bool load = false;
+      CLI::App* train = app.add_subcommand("train", "Train the model");
+      train->add_option("-b,--batches", batches, "Number of 60 sample batches to train on")->required();
+      train->add_option("--eta", eta, "Learning rate")->required();
+      train->add_flag("-l,--load", load, "Start from the stored weights");
+      train->callback([&]() { Train(batches, dataroot, eta, load); });
+
+      app.add_subcommand("test", "Test the model on the MNIST test set")
+         ->callback([&]() { Test(dataroot); });
+
+      // gradcheck
+      double step = 1.0e-12;
+      CLI::App* gradcheck = app.add_subcommand("gradcheck", "Compare the first layer gradient to a finite difference");
+      gradcheck->add_option("--step", step, "Change made to each weight")
+         ->check(CLI::PositiveNumber)
+         ->capture_default_str();
+      gradcheck->callback([&]() { TestGradComp(dataroot, step); });
+
+      // trend
+      int row = 11;
+      int col = 156;
+      string out = "trend";
+      CLI::App* trend = app.add_subcommand("trend", "Write the loss and gradient as one first layer weight is swept");
+      trend->add_option("--row", row, "Row of the weight (node)")->capture_default_str();
+      trend->add_option("--col", col, "Column of the weight (input pixel, 784 is the bias)")->capture_default_str();
+      trend->add_option("--out", out, "Output name, written to the weights folder")->capture_default_str();
+      trend->callback([&]() { MakeTrendErrorFunction(dataroot, row, col, path + "/" + out); });
+
+      // Let the global options (--path, --dataroot) follow the command.
+      for (CLI::App* sub : app.get_subcommands({})) { sub->fallthrough(); }
+
+      try {
+         app.parse(argc, argv);
       }
-      else {
-         if (argc > 1) { dataroot = argv[1]; }
-         if (argc > 2) { path = argv[2]; }
-         Test(dataroot);
+      catch (const CLI::ParseError& e) {
+         return app.exit(e);
       }
    }
    catch (const std::exception& ex) {
