@@ -217,6 +217,9 @@ void MakeTrendErrorFunction( string dataroot, int r, int c, string fileroot )
       for (auto lli : LayerList) { cv = lli->Eval(cv); }
       f(i) = loss->Eval(cv, dl[n].y);
 
+      // The optimizer averages gradients until the count is reset.
+      // Reset it so that df is the gradient at this weight alone.
+      LayerList[0]->pOptomizer->ResetCount();
       RowVector g = loss->LossGradient();
       for (layer_list::reverse_iterator riter = LayerList.rbegin();
           riter != LayerList.rend();
