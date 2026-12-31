@@ -37,6 +37,7 @@ void Normalize(Matrix& m)
 
 void CreateCone(Matrix& m, double ro2, double co2, double radius)
 {
+   m.setZero();
    for (int r = 0; r < m.rows(); r++) {
       double rc = r - ro2 + 1.0; // -1 accounts for zero offset matrix index.
       double r2 = rc * rc;
