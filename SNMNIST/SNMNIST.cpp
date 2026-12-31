@@ -8,7 +8,7 @@
 #include <Layer.h>
 #include <chrono>
 // Command line parsing uses CLI11 (CLI11.hpp, header only, at the repo root).
-// Keep it ahead of windows.h, which defines min and max macros.
+// NOTE: Keep it ahead of windows.h, which defines min and max macros.
 #include <CLI11.hpp>
 #ifdef _WIN32
 #include <windows.h>
@@ -111,6 +111,18 @@ InitModelFunction InitModel = InitFCModel;
 
 // Compare the back-propagated gradient of the first layer weights to a central
 // difference.  step is the change made to each weight.
+//
+// NOTE: A smaller step is not always better.  Two errors compete:
+//          error ~ rounding / step  +  curvature term * step^2
+//       The central difference formula ignores the curve of the loss.  That error
+//       shrinks with the step.  But the two losses are nearly equal, and a double
+//       only carries about 16 digits, so their difference has a rounding error of
+//       about 1e-16 times the loss.  Dividing by the step magnifies it.
+//       Typical max error measured with this network:
+//          step  1e-4    1e-6    1e-8    1e-10   1e-12
+//          error 2e-8%   4e-7%   4e-5%   4e-3%   0.2%
+//       Rounding dominates over this whole range because the loss curves very little
+//       here.  1e-6 is a safe default if the curvature is larger.
 void TestGradComp( string dataroot, double step )
 {
    MNISTReader reader(dataroot + "/train/train-images-idx3-ubyte",
@@ -217,8 +229,8 @@ void MakeTrendErrorFunction( string dataroot, int r, int c, string fileroot )
       for (auto lli : LayerList) { cv = lli->Eval(cv); }
       f(i) = loss->Eval(cv, dl[n].y);
 
-      // The optimizer averages gradients until the count is reset.
-      // Reset it so that df is the gradient at this weight alone.
+      // NOTE: The optimizer averages gradients until the count is reset.
+      //       Reset it so that df is the gradient at this weight alone.
       LayerList[0]->pOptomizer->ResetCount();
       RowVector g = loss->LossGradient();
       for (layer_list::reverse_iterator riter = LayerList.rbegin();
@@ -353,7 +365,7 @@ int main(int argc, char* argv[])
          ->callback([&]() { Test(dataroot); });
 
       // gradcheck
-      double step = 1.0e-12;
+      double step = 1.0e-6;
       CLI::App* gradcheck = app.add_subcommand("gradcheck", "Compare the first layer gradient to a finite difference");
       gradcheck->add_option("--step", step, "Change made to each weight")
          ->check(CLI::PositiveNumber)
