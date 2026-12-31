@@ -172,6 +172,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\algorithms.cpp" />
     <ClCompile Include="..\bmp.cpp" />
     <ClCompile Include="..\fft1.cpp" />
     <ClCompile Include="..\fft2convo.cpp" />
@@ -185,6 +186,8 @@
     <ClInclude Include="..\LogPolar.h" />
     <ClInclude Include="..\DAG.h" />
     <ClInclude Include="..\CLI11.hpp" />
+    <ClInclude Include="..\algorithms.h" />
+    <ClInclude Include="..\MNISTUtil.h" />
     <ClInclude Include="models\iModelFactory.h" />
     <ClInclude Include="models\callbacks.h" />
     <ClInclude Include="models\LeNet5A.h" />
