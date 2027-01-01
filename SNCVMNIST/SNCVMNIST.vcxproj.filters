@@ -18,6 +18,9 @@
     <ClCompile Include="SNCVMNIST.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\algorithms.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\bmp.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -45,6 +48,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\DAG.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\MNISTUtil.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\algorithms.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\CLI11.hpp">
